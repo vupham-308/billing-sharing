@@ -219,7 +219,7 @@ export default function PaymentInfoModal({ isOpen, onClose, currentInfo, onSave,
             </p>
             <div className="mt-2 pt-2 border-t border-slate-100">
               <a
-                href="/billing-sharing/guides/sepay-setup"
+                href="/guides/sepay-setup"
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"

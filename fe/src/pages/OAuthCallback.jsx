@@ -48,7 +48,7 @@ export default function OAuthCallback() {
         if (result.success) {
           setStatus("SUCCESS");
           setTimeout(() => {
-            navigate("/billing-sharing");
+            navigate("/");
           }, 1000);
         } else if (result.isNewUser) {
           // User Google chưa có trong hệ thống -> lưu thông tin pending vào sessionStorage và back về /billing-sharing để nhập STK
@@ -60,7 +60,7 @@ export default function OAuthCallback() {
               fullName: result.fullName,
             })
           );
-          navigate("/billing-sharing", { replace: true });
+          navigate("/", { replace: true });
         } else {
           setStatus("ERROR");
           setErrorMessage(result.message || "Xác thực đăng nhập Google thất bại.");

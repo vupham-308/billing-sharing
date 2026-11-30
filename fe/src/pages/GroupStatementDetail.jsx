@@ -150,7 +150,7 @@ export default function GroupStatementDetail() {
         {/* Navigation Breadcrumb & Group Switcher */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <Link
-            to="/billing-sharing"
+            to="/"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-600 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
@@ -162,7 +162,7 @@ export default function GroupStatementDetail() {
               <span className="text-xs font-medium text-slate-500">Đổi nhóm:</span>
               <select
                 value={groupId}
-                onChange={(e) => navigate(`/billing-sharing/groups/${e.target.value}/statements`)}
+                onChange={(e) => navigate(`/groups/${e.target.value}/statements`)}
                 className="px-2.5 py-1.5 text-xs font-bold border border-slate-200 rounded-xl bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer"
               >
                 {allGroups.map((g) => (
@@ -922,7 +922,7 @@ export default function GroupStatementDetail() {
                                 )}
                                 {item.requestId && (
                                   <Link
-                                    to={`/billing-sharing/payment-requests/${item.requestId}`}
+                                    to={`/payment-requests/${item.requestId}`}
                                     className="inline-flex items-center justify-center gap-1.5 px-3 py-1.5 md:p-1.5 bg-slate-100 md:bg-transparent text-slate-600 md:text-slate-500 hover:text-indigo-600 hover:bg-slate-200/70 md:hover:bg-slate-100 rounded-lg transition-colors text-xs font-semibold"
                                     title="Mở chi tiết yêu cầu"
                                   >

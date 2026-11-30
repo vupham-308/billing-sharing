@@ -73,7 +73,7 @@ class AuthServiceTest {
 
     @BeforeEach
     void setUp() {
-        org.springframework.test.util.ReflectionTestUtils.setField(authService, "frontendUrl", "https://kaidz.xyz");
+        org.springframework.test.util.ReflectionTestUtils.setField(authService, "frontendUrl", "https://billing.kaidz.xyz");
         org.springframework.test.util.ReflectionTestUtils.setField(authService, "googleClientId", "test-client-id");
 
         sampleUser = User.builder()

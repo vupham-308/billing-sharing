@@ -73,7 +73,7 @@ export default function AdminTransactions() {
       <Navbar />
       <main className="max-w-7xl mx-auto px-4 sm:px-6 py-8 space-y-6">
         <nav aria-label="Quản trị" className="flex gap-3 text-sm font-semibold">
-          <Link to="/billing-sharing/admin/outbox" className="text-slate-600 hover:text-purple-700">Email Outbox</Link>
+          <Link to="/admin/outbox" className="text-slate-600 hover:text-purple-700">Email Outbox</Link>
           <span className="text-purple-700">Hóa đơn toàn hệ thống</span>
         </nav>
         <div className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-wrap justify-between gap-4">

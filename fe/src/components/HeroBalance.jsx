@@ -51,7 +51,7 @@ export default function HeroBalance({
           </button>
           {groups.length > 0 && (
             <Link
-              to={`/billing-sharing/groups/${selectedGroupId || groups[0].id}/statements`}
+              to={`/groups/${selectedGroupId || groups[0].id}/statements`}
               className="inline-flex items-center justify-center gap-2 px-3 sm:px-4 py-2.5 rounded-xl text-sm font-semibold bg-slate-100 hover:bg-slate-200 active:bg-slate-300 text-slate-800 transition-colors"
             >
               <FileText className="w-4 h-4 text-indigo-600 shrink-0" />

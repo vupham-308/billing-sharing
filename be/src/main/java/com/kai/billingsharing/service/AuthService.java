@@ -53,8 +53,8 @@ public class AuthService {
     private final EmailService emailService;
     private final EmailOutboxService emailOutboxService;
 
-    @Value("${app.frontend-url:https://kaidz.xyz}")
-    private String frontendUrl = "https://kaidz.xyz";
+    @Value("${app.frontend-url:https://billing.kaidz.xyz}")
+    private String frontendUrl = "https://billing.kaidz.xyz";
 
     @Value("${google.client-id:985123336976-2632ov9ava66lnlp9bd7nuct12nibh6i.apps.googleusercontent.com}")
     private String googleClientId;

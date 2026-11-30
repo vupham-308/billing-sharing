@@ -27,7 +27,7 @@ jobs:
       - name: Install Dependencies & Build Frontend
         working-directory: fe
         env:
-          VITE_API_BASE_URL: https://billing.kaidz.xyz/api/v1
+          VITE_API_BASE_URL: https://billing-api.kaidz.xyz/api/v1
         run: |
           npm ci
           npm run build

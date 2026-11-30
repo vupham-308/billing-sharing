@@ -90,16 +90,16 @@ export default function App() {
           <Route path="/guides/sepay-setup" element={<SepayGuide />} />
           <Route path="/billing-sharing/guides/sepay-setup" element={<SepayGuide />} />
 
-          {/* Đường dẫn đăng nhập trực tiếp trỏ về /billing-sharing */}
-          <Route path="/login" element={<Navigate to="/billing-sharing" replace />} />
-          <Route path="/billing-sharing/login" element={<Navigate to="/billing-sharing" replace />} />
+          {/* Đường dẫn đăng nhập trực tiếp trỏ về / */}
+          <Route path="/login" element={<Navigate to="/" replace />} />
+          <Route path="/billing-sharing/login" element={<Navigate to="/" replace />} />
 
-          {/* Trang chủ mặc định là /billing-sharing (tự động render form Login nếu chưa xác thực) */}
-          <Route path="/billing-sharing" element={<Dashboard />} />
+          {/* Trang chủ mặc định là / (tự động render form Login nếu chưa xác thực) */}
+          <Route path="/" element={<Dashboard />} />
 
-          {/* Fallback tất cả đường dẫn / và các đường dẫn khác về /billing-sharing */}
-          <Route path="/" element={<Navigate to="/billing-sharing" replace />} />
-          <Route path="*" element={<Navigate to="/billing-sharing" replace />} />
+          {/* Giữ tương thích ngược cho link cũ /billing-sharing và fallback các đường dẫn khác về / */}
+          <Route path="/billing-sharing" element={<Navigate to="/" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </BrowserRouter>
     </AuthProvider>

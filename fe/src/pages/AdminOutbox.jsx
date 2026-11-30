@@ -79,7 +79,7 @@ export default function AdminOutbox() {
 
   useEffect(() => {
     if (user && user.role !== "ADMIN") {
-      navigate("/billing-sharing");
+      navigate("/");
       return;
     }
     fetchOutboxes();
@@ -124,7 +124,7 @@ export default function AdminOutbox() {
         {/* Top Header */}
         <nav aria-label="Quản trị" className="flex gap-3 text-sm font-semibold">
           <span className="text-purple-700">Email Outbox</span>
-          <Link to="/billing-sharing/admin/transactions" className="text-slate-600 hover:text-purple-700">Hóa đơn toàn hệ thống</Link>
+          <Link to="/admin/transactions" className="text-slate-600 hover:text-purple-700">Hóa đơn toàn hệ thống</Link>
         </nav>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-6 rounded-2xl shadow-xs border border-slate-200">
           <div className="flex items-center gap-3">
@@ -154,7 +154,7 @@ export default function AdminOutbox() {
               <span>Làm mới</span>
             </button>
             <Link
-              to="/billing-sharing"
+              to="/"
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-indigo-600 hover:bg-indigo-700 transition-colors cursor-pointer shadow-xs"
             >
               <ArrowLeft className="w-3.5 h-3.5" />

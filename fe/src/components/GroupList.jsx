@@ -154,7 +154,7 @@ export default function GroupList({
 
               <div className="mt-3.5 pt-3 border-t border-slate-100/80 flex flex-wrap items-center justify-between gap-2">
                 <Link
-                  to={`/billing-sharing/groups/${group.id}/statements`}
+                  to={`/groups/${group.id}/statements`}
                   onClick={(event) => event.stopPropagation()}
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-700 hover:text-indigo-600 bg-slate-50 hover:bg-indigo-50 border border-slate-200/80 hover:border-indigo-200 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
                 >

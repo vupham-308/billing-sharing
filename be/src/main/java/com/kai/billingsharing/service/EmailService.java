@@ -34,7 +34,7 @@ public class EmailService {
     private final Map<String, String> templateCache = new ConcurrentHashMap<>();
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(10)).build();
 
-    @Value("${app.frontend-url:https://kaidz.xyz}")
+    @Value("${app.frontend-url:https://billing.kaidz.xyz}")
     private String frontendUrl;
 
     @Value("${brevo.api-key:}")
@@ -172,8 +172,7 @@ public class EmailService {
     }
 
     public String getDashboardUrl() {
-        String base = frontendUrl.replaceAll("/+$", "");
-        return base.endsWith("/billing-sharing") ? base : base + "/billing-sharing";
+        return frontendUrl.replaceAll("/+$", "");
     }
 
     private static final java.time.format.DateTimeFormatter TIME_DATE_FORMATTER = java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");

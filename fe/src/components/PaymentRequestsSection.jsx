@@ -100,7 +100,7 @@ export default function PaymentRequestsSection({
 
                 <div className="mt-1.5">
                   <Link
-                    to={`/billing-sharing/payment-requests/${item.id}`}
+                    to={`/payment-requests/${item.id}`}
                     className="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium inline-flex items-center gap-0.5 hover:underline"
                   >
                     <span>Xem chi tiết cấn trừ nợ</span>
@@ -186,7 +186,7 @@ export default function PaymentRequestsSection({
 
                 <div className="mt-1.5">
                   <Link
-                    to={`/billing-sharing/payment-requests/${item.id}`}
+                    to={`/payment-requests/${item.id}`}
                     className="text-[11px] text-indigo-600 hover:text-indigo-800 font-medium inline-flex items-center gap-0.5 hover:underline"
                   >
                     <span>Xem chi tiết cấn trừ nợ</span>

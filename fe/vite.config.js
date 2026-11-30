@@ -12,7 +12,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'https://billing.kaidz.xyz',
+        target: 'https://billing-api.kaidz.xyz',
         changeOrigin: true,
         secure: false,
       },

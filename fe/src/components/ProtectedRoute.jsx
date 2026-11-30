@@ -18,12 +18,12 @@ export default function ProtectedRoute({ children, requireAdmin = false }) {
   }
 
   if (!user) {
-    // Nếu chưa đăng nhập hoặc mất authorize: chuyển hướng ngay về trang đăng nhập (/billing-sharing)
-    return <Navigate to="/billing-sharing" state={{ from: location }} replace />;
+    // Nếu chưa đăng nhập hoặc mất authorize: chuyển hướng ngay về trang đăng nhập (/)
+    return <Navigate to="/" state={{ from: location }} replace />;
   }
 
   if (requireAdmin && user.role !== "ADMIN") {
-    return <Navigate to="/billing-sharing" replace />;
+    return <Navigate to="/" replace />;
   }
 
   return children;

@@ -40,7 +40,7 @@ export default function SepayGuide() {
     setApiKey(generateKey());
   }, []);
 
-  const webhookUrl = "https://billing.kaidz.xyz/api/v1/webhooks/sepay";
+  const webhookUrl = "https://billing-api.kaidz.xyz/api/v1/webhooks/sepay";
   const prefix = "SEVQR";
 
   const handleCopy = (text, type) => {
@@ -334,7 +334,7 @@ export default function SepayGuide() {
       ),
       action: (
         <Link
-          to="/billing-sharing?action=edit-payment"
+          to="/?action=edit-payment"
           className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors"
         >
           <span>Vào Cài đặt STK trên Billing Sharing</span>
@@ -382,7 +382,7 @@ export default function SepayGuide() {
             <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
           </a>
           <Link
-            to="/billing-sharing?action=edit-payment"
+            to="/?action=edit-payment"
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold shadow-xs transition-colors"
           >
             <span>Cài đặt STK</span>
@@ -602,7 +602,7 @@ export default function SepayGuide() {
           </p>
           <div className="flex flex-wrap items-center justify-center gap-3">
             <Link
-              to="/billing-sharing?action=edit-payment"
+              to="/?action=edit-payment"
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-semibold shadow-xs transition-colors"
             >
               <CreditCard className="w-4 h-4" />

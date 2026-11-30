@@ -107,7 +107,7 @@ export default function PaymentInfoCard({ paymentInfo, onOpenEditModal, onPrevie
       <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between text-xs">
         <span className="text-slate-500">Tự động duyệt tiền vào?</span>
         <a
-          href="/billing-sharing/guides/sepay-setup"
+          href="/guides/sepay-setup"
           target="_blank"
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 font-semibold text-indigo-600 hover:text-indigo-800 transition-colors"

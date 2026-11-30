@@ -57,7 +57,7 @@ test("redirects unauthenticated user to /billing-sharing (login)", () => {
             </ProtectedRoute>
           }
         />
-        <Route path="/billing-sharing" element={<div>Login Page</div>} />
+        <Route path="/" element={<div>Login Page</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -81,7 +81,7 @@ test("renders children when user is authenticated", () => {
             </ProtectedRoute>
           }
         />
-        <Route path="/billing-sharing" element={<div>Login Page</div>} />
+        <Route path="/" element={<div>Login Page</div>} />
       </Routes>
     </MemoryRouter>
   );
@@ -105,7 +105,7 @@ test("redirects non-admin user when requireAdmin is true", () => {
             </ProtectedRoute>
           }
         />
-        <Route path="/billing-sharing" element={<div>Redirected Home</div>} />
+        <Route path="/" element={<div>Redirected Home</div>} />
       </Routes>
     </MemoryRouter>
   );
