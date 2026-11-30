@@ -40,7 +40,7 @@ export default function SepayGuide() {
     setApiKey(generateKey());
   }, []);
 
-  const webhookUrl = "https://api.kaidz.xyz/api/v1/webhooks/sepay";
+  const webhookUrl = "https://billing.kaidz.xyz/api/v1/webhooks/sepay";
   const prefix = "SEVQR";
 
   const handleCopy = (text, type) => {

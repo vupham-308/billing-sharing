@@ -2,7 +2,7 @@ import axios from "axios";
 import { cookieUtils } from "../utils/cookie";
 import { createPendingRequests } from "./pendingRequests";
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://api.kaidz.xyz/api/v1";
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "https://billing.kaidz.xyz/api/v1";
 
 const api = axios.create({
   baseURL: API_BASE_URL,
