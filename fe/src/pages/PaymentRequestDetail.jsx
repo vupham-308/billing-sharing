@@ -1,21 +1,35 @@
 import React, { useState, useEffect } from "react";
-import { useParams, Link } from "react-router-dom";
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import { useParams, Link, useNavigate } from "react-router-dom";
+import {
+  Receipt,
+  CreditCard,
+  ArrowLeft,
+  CheckCircle2,
+  AlertCircle,
+  Clock,
+  Copy,
+  Check,
+  QrCode,
+  ShieldAlert,
+  UserCheck,
+  XCircle,
+} from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { paymentRequestApi } from "../services/api";
-import { PageBody } from "../components/layout/AppShell";
-import { formatMoney, formatDate } from "../utils/formatters";
-import { breakdownLines } from "../utils/breakdownLines";
+import Navbar from "../components/Navbar";
+import TransferBreakdown from "../components/TransferBreakdown";
 
 export default function PaymentRequestDetail() {
   const { id } = useParams();
   const { user } = useAuth();
+  const navigate = useNavigate();
 
   const [request, setRequest] = useState(null);
   const [loading, setLoading] = useState(true);
   const [actionLoading, setActionLoading] = useState(false);
   const [error, setError] = useState("");
   const [successMsg, setSuccessMsg] = useState("");
+  const [copiedField, setCopiedField] = useState(null);
 
   const fetchDetail = async () => {
     setLoading(true);
@@ -35,6 +49,12 @@ export default function PaymentRequestDetail() {
       fetchDetail();
     }
   }, [id]);
+
+  const handleCopy = (text, field) => {
+    navigator.clipboard.writeText(text);
+    setCopiedField(field);
+    setTimeout(() => setCopiedField(null), 2000);
+  };
 
   const handleConfirmPaid = async () => {
     if (!window.confirm("Bạn xác nhận đã chuyển tiền thành công cho chủ nợ?")) return;
@@ -86,21 +106,28 @@ export default function PaymentRequestDetail() {
 
   if (loading) {
     return (
-      <PageBody>
-        <p role="status" className="text-sm text-muted">Đang tải khoản chuyển...</p>
-      </PageBody>
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="text-center text-slate-500 text-sm">Đang tải thông tin yêu cầu thanh toán...</div>
+      </div>
     );
   }
 
   if (error && !request) {
     return (
-      <PageBody>
-        <div className="bg-white rounded-[20px] p-8 max-w-md mx-auto text-center">
-          <h1 className="m-0 text-lg font-bold">Không mở được khoản chuyển này</h1>
-          <p className="m-0 mt-2 text-sm text-muted">{error}</p>
-          <Link to="/" className="mt-5 inline-flex h-11 px-5 rounded-xl bg-ink text-lime font-bold items-center no-underline">Về Tổng quan</Link>
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-2xl shadow-xs border border-slate-200 max-w-md w-full text-center space-y-4">
+          <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
+          <h2 className="text-base font-bold text-slate-900">Không thể truy cập</h2>
+          <p className="text-xs text-slate-600">{error}</p>
+          <Link
+            to="/billing-sharing"
+            className="inline-flex items-center gap-1.5 px-4 py-2 bg-indigo-600 text-white rounded-xl text-xs font-semibold shadow-xs"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Về trang chủ</span>
+          </Link>
         </div>
-      </PageBody>
+      </div>
     );
   }
 
@@ -113,151 +140,205 @@ export default function PaymentRequestDetail() {
   const isCompleted = request.status === "COMPLETED";
   const isCancelled = request.status === "CANCELLED";
 
-  const nameOf = (person) => (person?.id === user?.id ? "Bạn" : person?.fullName || "Thành viên");
-  const from = nameOf(request.debtor);
-  const to = nameOf(request.creditor);
-  const lines = breakdownLines(request.breakdown, from, to, request.amount);
-  const status = isPending
-    ? { text: "Chưa chuyển", cls: "bg-[#FDECEC] text-debt" }
-    : isWaitingApprove
-    ? { text: "Chờ xác nhận", cls: "bg-[#F0F1F4] text-ink" }
-    : isCompleted
-    ? { text: "Đã xong", cls: "bg-[#EDE7FE] text-[#5B21B6]" }
-    : { text: "Đã hủy", cls: "bg-[#F0F1F4] text-muted" };
-
   return (
-    <PageBody>
-      <Link to="/" className="inline-flex items-center gap-1.5 h-10 text-sm font-semibold text-ink no-underline">
-        <ArrowLeft className="w-4 h-4" /> Tổng quan
-      </Link>
+    <div className="min-h-screen bg-slate-50 pb-16">
+      <Navbar />
+      <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+        {/* Navigation Breadcrumb & Group Context */}
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+          <Link
+            to="/billing-sharing"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-600 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Quay lại trang chủ</span>
+          </Link>
 
-      <section aria-label="Khoản chuyển" className="mt-2 bg-ink text-white rounded-[24px] p-5 lg:p-7 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">
-          <p className="m-0 text-sm text-[#A9AEB8]">{request.groupName}{request.periodTitle ? ` · ${request.periodTitle}` : ""}</p>
-          <h1 className="m-0 mt-1 text-[22px] lg:text-[26px] font-bold">{from} → {to}</h1>
-        </div>
-        <div className="flex flex-col items-end gap-2">
-          <span className={`num text-[32px] lg:text-[40px] font-extrabold tracking-tight ${isCompleted || isCancelled ? "text-white" : isDebtor ? "text-coral" : "text-lime"}`}>
-            {formatMoney(request.amount)}
-          </span>
-          <span className={`text-xs font-bold px-2.5 py-1 rounded-full ${status.cls}`}>{status.text}</span>
-        </div>
-      </section>
-
-      {error && <p role="alert" className="mt-4 mb-0 p-3 rounded-xl bg-[#FDECEC] text-debt text-sm">{error}</p>}
-      {successMsg && <p role="status" className="mt-4 mb-0 p-3 rounded-xl bg-[#EDE7FE] text-[#5B21B6] text-sm">{successMsg}</p>}
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] items-start">
-        <section aria-label="Số tiền gồm những gì" className="bg-white rounded-[20px] overflow-hidden min-w-0">
-          <h2 className="m-0 px-5 pt-5 pb-3 text-lg font-bold">Vì sao là {formatMoney(request.amount)}</h2>
-          {lines.length === 0 ? (
-            <p className="m-0 px-5 pb-5 text-sm text-muted">{request.transactionTitle || "Không có chi tiết."}</p>
-          ) : (
-            <ul className="list-none m-0 p-0">
-              {lines.map((line, i) => <BreakdownLine key={i} line={line} defaultOpen={i === 0} />)}
-            </ul>
+          {request?.groupName && (
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium text-slate-500">Nhóm:</span>
+              <span className="px-2.5 py-1 text-xs font-bold border border-slate-200 rounded-xl bg-white text-slate-800 shadow-2xs">
+                {request.groupName}
+              </span>
+            </div>
           )}
-          <div className="flex items-center justify-between px-5 py-4 bg-canvas border-t border-line">
-            <span className="font-bold">{isCreditor ? "Bạn được nhận" : `${from} cần chuyển`}</span>
-            <span className={`num text-lg font-extrabold ${isCreditor ? "text-incoming" : "text-debt"}`}>{formatMoney(request.amount)}</span>
+        </div>
+
+        {/* Alerts */}
+        {error && (
+          <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span>{error}</span>
           </div>
-          {(request.breakdown?.nettingDetailNote || request.note) && (
-            <p className="m-0 mx-5 my-4 p-3 rounded-xl bg-canvas text-sm leading-relaxed text-[#2A2F38]">
-              {request.breakdown?.nettingDetailNote || request.note}
-            </p>
-          )}
-        </section>
+        )}
+        {successMsg && (
+          <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>{successMsg}</span>
+          </div>
+        )}
 
-        <aside className="flex flex-col gap-4">
-          {(isPending || isWaitingApprove) && request.qrUrl && (isDebtor || isAdmin) && (
-            <section aria-label="Mã QR chuyển khoản" className="bg-white rounded-[20px] p-5 text-center">
-              <img src={request.qrUrl} alt={`Mã VietQR chuyển ${formatMoney(request.amount)} cho ${to}`} className="w-full max-w-[240px] aspect-square mx-auto rounded-xl border border-line" />
-              <p className="m-0 mt-3 text-sm text-muted">Quét bằng app ngân hàng, số tiền và nội dung đã điền sẵn.</p>
-            </section>
-          )}
+        {/* Header Card */}
+        <div className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12 rounded-xl bg-indigo-600 text-white flex items-center justify-center shadow-xs shrink-0">
+              <Receipt className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h1 className="text-xl font-bold text-slate-900">Chi Tiết Yêu Cầu Thanh Toán</h1>
+                {request.groupName && (
+                  <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 border border-indigo-100">
+                    {request.groupName}
+                  </span>
+                )}
+              </div>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {request.transactionTitle
+                  ? `${request.transactionTitle} • Đối soát bù trừ công nợ & thanh toán`
+                  : "Xem lại chi tiết giao dịch, số tiền cần chuyển và đối soát bù trừ công nợ"}
+              </p>
+            </div>
+          </div>
 
-          <section aria-label="Trạng thái" className="bg-white rounded-[20px] p-5 flex flex-col gap-3">
-            <ol className="list-none m-0 p-0 flex flex-col gap-3 text-sm">
-              <Step done label="Chốt sổ, tạo khoản chuyển" time={request.createdAt} />
-              <Step done={!!request.debtorConfirmedAt || isCompleted} label={`${from} báo đã chuyển`} time={request.debtorConfirmedAt} />
-              <Step done={isCompleted} label={`${to} xác nhận đã nhận`} time={request.completedAt} />
-            </ol>
+          {/* Amount & Status Badge */}
+          <div className="flex flex-col md:items-end gap-1.5 shrink-0">
+            <div className="flex items-baseline gap-1 text-slate-900">
+              <span className="text-2xl font-extrabold text-slate-900 tracking-tight">
+                {Number(request.amount).toLocaleString("vi-VN")}
+              </span>
+              <span className="text-xs font-bold text-slate-500">VND</span>
+            </div>
+            <div>
+              {isPending && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Chờ chuyển tiền (PENDING)</span>
+                </span>
+              )}
+              {isWaitingApprove && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Chờ chủ nợ xác nhận (WAITING_APPROVE)</span>
+                </span>
+              )}
+              {isCancelled && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-600 border border-slate-200">
+                  <XCircle className="w-3.5 h-3.5" />
+                  <span>Đã hủy, không cần thanh toán (CANCELLED)</span>
+                </span>
+              )}
+              {isCompleted && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Đã thanh toán hoàn tất (COMPLETED)</span>
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
 
-            {isWaitingApprove && isDebtor && (
-              <p className="m-0 text-sm text-muted">Đang chờ {to} kiểm tra tài khoản. Bạn không cần chuyển lại.</p>
+        {/* Main Details Card */}
+        <div className="bg-white p-6 rounded-2xl shadow-xs border border-slate-200 space-y-6">
+            {/* Participants */}
+            <div className="grid grid-cols-2 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+              <div>
+                <span className="text-slate-400 block">Người cần chuyển (Người nợ):</span>
+                <span className="font-bold text-slate-800 text-sm">{request.debtor?.fullName}</span>
+              </div>
+              <div>
+                <span className="text-slate-400 block">Người nhận tiền (Chủ nợ):</span>
+                <span className="font-bold text-slate-800 text-sm">{request.creditor?.fullName}</span>
+              </div>
+            </div>
+
+            {/* Vì sao A chuyển cho B: từng khoản cộng/trừ, mở ra xem danh sách hóa đơn */}
+            {request.breakdown && (
+              <TransferBreakdown
+                breakdown={request.breakdown}
+                from={isDebtor ? "Bạn" : request.debtor?.fullName || "Người nợ"}
+                to={isCreditor ? "Bạn" : request.creditor?.fullName || "Người nhận"}
+                amount={request.amount}
+                viewerIsReceiver={isCreditor}
+              />
             )}
-            {isWaitingApprove && isCreditor && (
-              <p className="m-0 text-sm text-ink">{from} báo đã chuyển. Kiểm tra tài khoản ngân hàng rồi xác nhận giúp.</p>
-            )}
-            {isCancelled && <p className="m-0 text-sm text-muted">Khoản này đã được hủy, không cần chuyển.</p>}
 
-            {isPending && (isDebtor || isAdmin) && (
-              <button type="button" onClick={handleConfirmPaid} disabled={actionLoading} className="h-[52px] rounded-[14px] bg-ink text-lime font-bold cursor-pointer disabled:opacity-50">
-                {actionLoading ? "Đang gửi..." : "Tôi đã chuyển khoản"}
-              </button>
-            )}
-            {isWaitingApprove && (isCreditor || isAdmin) && (
-              <div className="grid grid-cols-2 gap-2">
-                <button type="button" onClick={handleApprove} disabled={actionLoading} className="h-12 rounded-xl bg-ink text-white font-semibold cursor-pointer disabled:opacity-50">Đã nhận</button>
-                <button type="button" onClick={handleReject} disabled={actionLoading} className="h-12 rounded-xl bg-[#F0F1F4] text-ink font-semibold cursor-pointer disabled:opacity-50">Chưa nhận</button>
+            {/* Note & Description */}
+            <div className="p-3 bg-slate-50/50 rounded-xl border border-slate-200 text-xs space-y-1">
+              <span className="text-slate-400 block">Ghi chú giao dịch:</span>
+              <p className="font-medium text-slate-800">{request.note || "Không có ghi chú"}</p>
+            </div>
+
+            {/* QR Code & Banking Section (If Pending or Waiting) */}
+            {(isPending || isWaitingApprove) && request.qrUrl && (
+              <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 text-center space-y-3">
+                <span className="text-xs font-bold text-slate-700 block">Mã VietQR Thanh Toán</span>
+                <img
+                  src={request.qrUrl}
+                  alt="VietQR"
+                  className="w-52 h-52 mx-auto rounded-lg shadow-xs border border-slate-200"
+                />
+                <p className="text-[11px] text-slate-500">
+                  Mở ứng dụng ngân hàng và quét mã để tự động điền đúng số tiền và nội dung chuyển khoản.
+                </p>
               </div>
             )}
-          </section>
-        </aside>
+
+            {/* Context Messages based on User Role and Status */}
+            {isWaitingApprove && isDebtor && (
+              <div className="p-3 bg-blue-50 border border-blue-200 rounded-xl text-xs text-blue-800 flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
+                <span>
+                  Bạn đã bấm xác nhận chuyển tiền. Đang chờ chủ nợ <strong>{request.creditor?.fullName}</strong> kiểm tra tài khoản và duyệt. <strong>Bạn không cần chuyển tiền lại</strong>.
+                </span>
+              </div>
+            )}
+
+            {isWaitingApprove && isCreditor && (
+              <div className="p-3 bg-amber-50 border border-amber-200 rounded-xl text-xs text-amber-800 flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+                <span>
+                  Người nợ <strong>{request.debtor?.fullName}</strong> đã báo đã chuyển khoản. Vui lòng kiểm tra tài khoản ngân hàng và chọn <strong>Duyệt</strong> hoặc <strong>Từ chối</strong> bên dưới.
+                </span>
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="pt-2 space-y-2">
+              {isPending && (isDebtor || isAdmin) && (
+                <button
+                  onClick={handleConfirmPaid}
+                  disabled={actionLoading}
+                  className="w-full py-3 bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white font-bold text-sm rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{actionLoading ? "Đang xử lý..." : "Tôi đã chuyển tiền"}</span>
+                </button>
+              )}
+
+              {isWaitingApprove && (isCreditor || isAdmin) && (
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    onClick={handleApprove}
+                    disabled={actionLoading}
+                    className="py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    <UserCheck className="w-4 h-4" />
+                    <span>Duyệt nhận tiền</span>
+                  </button>
+                  <button
+                    onClick={handleReject}
+                    disabled={actionLoading}
+                    className="py-2.5 bg-red-600 hover:bg-red-700 text-white font-bold text-xs rounded-xl shadow-xs transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-1.5"
+                  >
+                    <XCircle className="w-4 h-4" />
+                    <span>Từ chối</span>
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
-    </PageBody>
-  );
-}
-
-function Step({ done, label, time }) {
-  return (
-    <li className="flex items-start gap-3">
-      <span aria-hidden="true" className={`mt-0.5 w-5 h-5 rounded-full shrink-0 ${done ? "bg-ink" : "border-2 border-[#D7DAE0]"}`} />
-      <span className="flex-1 min-w-0">
-        <span className={`block ${done ? "font-semibold text-ink" : "text-muted"}`}>{label}</span>
-        {time && <span className="block text-xs text-muted">{formatDate(time)}</span>}
-      </span>
-    </li>
-  );
-}
-
-function BreakdownLine({ line, defaultOpen }) {
-  const [open, setOpen] = useState(defaultOpen);
-  const value = `${line.sign < 0 ? "−" : ""}${formatMoney(line.amount)}`;
-  const amountCls = line.sign < 0 ? "text-incoming" : "text-ink";
-  if (!line.items.length) {
-    return (
-      <li className="flex items-center gap-3 px-5 py-3.5 border-t border-line">
-        <span className="flex-1 min-w-0 text-[15px]">{line.label}</span>
-        <span className={`num font-bold ${amountCls}`}>{value}</span>
-      </li>
-    );
-  }
-  return (
-    <li className="border-t border-line">
-      <button
-        type="button"
-        onClick={() => setOpen((v) => !v)}
-        aria-expanded={open}
-        className="w-full flex items-center gap-3 px-5 py-3.5 text-left bg-transparent cursor-pointer"
-      >
-        <span className="flex-1 min-w-0">
-          <span className="block text-[15px] font-semibold">{line.label}</span>
-          <span className="block text-[13px] text-muted">{open ? "Thu gọn" : `Xem ${line.items.length} hóa đơn`}</span>
-        </span>
-        <span className={`num font-bold ${amountCls}`}>{value}</span>
-        <ChevronDown aria-hidden="true" className={`w-4 h-4 text-muted shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && (
-        <ul className="list-none m-0 mx-5 mb-3 px-3 py-0.5 rounded-xl bg-canvas">
-          {line.items.map((item, i) => (
-            <li key={item.transactionId || i} className={`flex items-center gap-3 py-2.5 text-sm ${i ? "border-t border-[#E2E4E9]" : ""}`}>
-              <span className="flex-1 min-w-0">{item.transactionTitle}</span>
-              <span className="num text-[#555A66]">{formatMoney(item.amount)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </li>
   );
 }

@@ -1,11 +1,7 @@
 import React from "react";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { AuthProvider } from "./context/AuthContext";
-import AppShell from "./components/layout/AppShell";
-import Home from "./pages/Home";
-import Groups from "./pages/Groups";
-import Statements from "./pages/Statements";
-import Account from "./pages/Account";
+import Dashboard from "./pages/Dashboard";
 import ResetPassword from "./pages/ResetPassword";
 import VerifyEmail from "./pages/VerifyEmail";
 import OAuthCallback from "./pages/OAuthCallback";
@@ -39,18 +35,41 @@ export default function App() {
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/billing-sharing/reset-password" element={<ResetPassword />} />
 
-          {/* Các trang người dùng dùng chung khung: sidebar desktop, thanh tab mobile. Chưa đăng nhập thì hiện form đăng nhập. */}
-          <Route element={<AppShell />}>
-            <Route path="/" element={<Home />} />
-            <Route path="/groups" element={<Groups />} />
-            <Route path="/groups/:groupId" element={<Groups />} />
-            <Route path="/statements" element={<Statements />} />
-            <Route path="/account" element={<Account />} />
-            <Route path="/groups/:groupId/statements" element={<GroupStatementDetail />} />
-            <Route path="/billing-sharing/groups/:groupId/statements" element={<GroupStatementDetail />} />
-            <Route path="/payment-requests/:id" element={<PaymentRequestDetail />} />
-            <Route path="/billing-sharing/payment-requests/:id" element={<PaymentRequestDetail />} />
-          </Route>
+          {/* Chi tiết yêu cầu thanh toán (yêu cầu đăng nhập) */}
+          <Route
+            path="/payment-requests/:id"
+            element={
+              <ProtectedRoute>
+                <PaymentRequestDetail />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/billing-sharing/payment-requests/:id"
+            element={
+              <ProtectedRoute>
+                <PaymentRequestDetail />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Lịch sử sao kê nhóm (yêu cầu đăng nhập) */}
+          <Route
+            path="/groups/:groupId/statements"
+            element={
+              <ProtectedRoute>
+                <GroupStatementDetail />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/billing-sharing/groups/:groupId/statements"
+            element={
+              <ProtectedRoute>
+                <GroupStatementDetail />
+              </ProtectedRoute>
+            }
+          />
 
           {/* Trang quản trị Email Outbox (yêu cầu quyền ADMIN) */}
           <Route path="/admin" element={<Navigate to="/admin/reconciliation" replace />} />
@@ -94,6 +113,9 @@ export default function App() {
           <Route path="/login" element={<Navigate to="/" replace />} />
           <Route path="/billing-sharing/login" element={<Navigate to="/" replace />} />
 
+          {/* Trang chủ mặc định là / (tự động render form Login nếu chưa xác thực) */}
+          <Route path="/" element={<Dashboard />} />
+
           {/* Giữ tương thích ngược cho link cũ /billing-sharing và fallback các đường dẫn khác về / */}
           <Route path="/billing-sharing" element={<Navigate to="/" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
@@ -102,3 +124,4 @@ export default function App() {
     </AuthProvider>
   );
 }
+

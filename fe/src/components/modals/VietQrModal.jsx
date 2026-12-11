@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { X, QrCode, Copy, Check, CheckCircle2, AlertCircle, Clock } from "lucide-react";
+import TransferBreakdown from "../TransferBreakdown";
 import { formatVND } from "../../utils/formatters";
 
 export default function VietQrModal({ isOpen, onClose, qrData, onConfirmPaid, onRefreshStatus }) {
@@ -8,7 +9,6 @@ export default function VietQrModal({ isOpen, onClose, qrData, onConfirmPaid, on
   const [copyError, setCopyError] = useState("");
   const [qrLoadError, setQrLoadError] = useState(false);
   const [currentStatus, setCurrentStatus] = useState(qrData?.status || null);
-  const [showBreakdown, setShowBreakdown] = useState(false);
 
   const isPersonalQr = qrData?.mode === "PERSONAL";
   const paymentRequestId = isPersonalQr ? null : (qrData?.paymentRequestId || qrData?.id);
@@ -18,7 +18,6 @@ export default function VietQrModal({ isOpen, onClose, qrData, onConfirmPaid, on
     setCopyError("");
     setQrLoadError(false);
     setCurrentStatus(qrData?.status || null);
-    setShowBreakdown(false);
   }, [qrData?.id, qrData?.qrUrl, qrData?.status, isOpen]);
 
   // SePay có thể tự hoàn tất trong lúc modal đang mở. Cập nhật trạng thái nhẹ nhàng mỗi 5 giây.
@@ -129,59 +128,13 @@ export default function VietQrModal({ isOpen, onClose, qrData, onConfirmPaid, on
             </div>
           )}
 
-          {!isPersonalQr && qrData.breakdown && qrData.breakdown.nettedCredit > 0 && (
-            <div className="p-3 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-slate-800 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sky-900 inline-flex items-center gap-1 text-xs">
-                  ✨ Cấn trừ nợ chéo 2 chiều
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setShowBreakdown((prev) => !prev)}
-                  className="text-[11px] text-sky-700 hover:text-sky-900 font-semibold underline"
-                >
-                  {showBreakdown ? "Ẩn bớt" : "Chi tiết"}
-                </button>
-              </div>
-
-              <div className="grid grid-cols-3 gap-2 text-center py-1.5 px-2 bg-white rounded-lg border border-sky-100">
-                <div>
-                  <span className="text-[10px] text-slate-400 block">NỢ GỐC</span>
-                  <span className="font-semibold text-rose-600">{formatVND(qrData.breakdown.grossDebt)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block">CẤN TRỪ</span>
-                  <span className="font-semibold text-emerald-600">-{formatVND(qrData.breakdown.nettedCredit)}</span>
-                </div>
-                <div>
-                  <span className="text-[10px] text-slate-400 block">THỰC CHUYỂN</span>
-                  <span className="font-bold text-indigo-600">{formatVND(qrData.breakdown.netAmount)}</span>
-                </div>
-              </div>
-
-              <div className="text-[11px] text-slate-600 font-mono bg-sky-100/50 p-1.5 rounded text-center">
-                {qrData.breakdown.formula}
-              </div>
-
-              {showBreakdown && (
-                <div className="pt-2 border-t border-sky-200/60 space-y-1.5 text-[11px]">
-                  <div className="font-semibold text-rose-700">Các khoản bạn nợ:</div>
-                  {qrData.breakdown.debtItems?.map((d, i) => (
-                    <div key={i} className="flex justify-between pl-2 text-slate-600">
-                      <span>• {d.transactionTitle}</span>
-                      <span className="font-medium">{formatVND(d.amount)}</span>
-                    </div>
-                  ))}
-                  <div className="font-semibold text-emerald-700 pt-1">Các khoản đối phương nợ lại (khấu trừ):</div>
-                  {qrData.breakdown.nettedItems?.map((n, i) => (
-                    <div key={i} className="flex justify-between pl-2 text-slate-600">
-                      <span>• {n.transactionTitle}</span>
-                      <span className="font-medium">-{formatVND(n.amount)}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
+          {!isPersonalQr && qrData.breakdown && (
+            <TransferBreakdown
+              breakdown={qrData.breakdown}
+              from="Bạn"
+              to={qrData.creditorName || qrData.breakdown.creditorName || "người nhận"}
+              amount={qrData.amount}
+            />
           )}
 
           <div className="space-y-2.5 text-xs">
