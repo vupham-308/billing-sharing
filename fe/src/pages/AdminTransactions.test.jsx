@@ -58,9 +58,14 @@ test("admin edits per-share status and refreshes after saving", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "Đã trả: Minh" }));
   fireEvent.change(screen.getByLabelText("Tên hóa đơn"), { target: { value: "Ăn tối đã sửa" } });
   fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+  // Đổi trạng thái thanh toán cần lý do.
+  expect(await screen.findByText("Vui lòng nhập lý do (ít nhất 3 ký tự).")).toBeTruthy();
+  expect(mocks.update).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Lý do/), { target: { value: "Minh trả tiền mặt" } });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
   await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("t1", {
     title: "Ăn tối đã sửa", totalAmount: 21000,
-    sharingMembers: [{ id: "s1", shareAmount: 7000, isPaid: true }],
+    sharingMembers: [{ id: "s1", shareAmount: 7000, isPaid: true }], reason: "Minh trả tiền mặt",
   }));
   expect(await screen.findByText("Đã cập nhật hóa đơn.")).toBeTruthy();
   await waitFor(() => expect(mocks.list).toHaveBeenCalledTimes(2));
@@ -72,11 +77,12 @@ test("delete needs explicit confirmation and failed deletes keep the dialog open
   await screen.findByText("Ăn tối");
   fireEvent.click(screen.getByRole("button", { name: "Xóa", exact: true }));
   expect(mocks.delete).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Lý do/), { target: { value: "Nhập trùng" } });
   fireEvent.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
   expect(await screen.findByText("Đang chờ thanh toán")).toBeTruthy();
   expect(screen.getByRole("dialog")).toBeTruthy();
   mocks.delete.mockResolvedValue(undefined);
   fireEvent.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
   expect(await screen.findByText("Đã xóa hóa đơn. Lịch sử thanh toán được giữ lại.")).toBeTruthy();
-  expect(mocks.delete).toHaveBeenCalledWith("t1", false);
+  expect(mocks.delete).toHaveBeenCalledWith("t1", false, "Nhập trùng");
 });

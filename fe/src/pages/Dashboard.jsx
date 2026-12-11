@@ -160,7 +160,8 @@ export default function Dashboard() {
 
       // Xử lý công nợ
       if (debtsData.status === "fulfilled" && Array.isArray(debtsData.value)) {
-        const normalizedDebts = debtsData.value.map((d) => ({
+        // Yêu cầu bị admin hủy không còn phải trả: ẩn khỏi danh sách công nợ.
+        const normalizedDebts = debtsData.value.filter((d) => d.status !== "CANCELLED").map((d) => ({
           ...d,
           toUserName: d.creditor?.fullName || d.toUserName || "Người nhận",
         }));
@@ -168,7 +169,7 @@ export default function Dashboard() {
       }
 
       if (creditsData.status === "fulfilled" && Array.isArray(creditsData.value)) {
-        const normalizedCredits = creditsData.value.map((c) => ({
+        const normalizedCredits = creditsData.value.filter((c) => c.status !== "CANCELLED").map((c) => ({
           ...c,
           fromUserName: c.debtor?.fullName || c.fromUserName || "Người chuyển",
         }));

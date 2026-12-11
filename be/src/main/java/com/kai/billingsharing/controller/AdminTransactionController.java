@@ -30,8 +30,9 @@ public class AdminTransactionController {
 
     @DeleteMapping("/{id}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean adjustBalances) {
-        service.delete(id, adjustBalances);
+    public void delete(@PathVariable UUID id, @RequestParam(defaultValue = "false") boolean adjustBalances,
+                       @RequestParam(required = false) String reason) {
+        service.delete(id, adjustBalances, reason);
     }
 
     @GetMapping
@@ -39,11 +40,13 @@ public class AdminTransactionController {
             @RequestParam(required = false) UUID groupId,
             @RequestParam(required = false) String search,
             @RequestParam(required = false) Boolean paid,
+            @RequestParam(required = false) String kind,
+            @RequestParam(required = false) UUID userId,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         if (page < 0 || size < 1 || size > 100)
             throw new AppException("Trang phải >= 0 và số hóa đơn mỗi trang từ 1 đến 100", HttpStatus.BAD_REQUEST);
-        return service.list(groupId, search, paid, page, size);
+        return service.list(groupId, search, paid, kind, userId, page, size);
     }
 
     public record GroupOption(UUID id, String name) {}

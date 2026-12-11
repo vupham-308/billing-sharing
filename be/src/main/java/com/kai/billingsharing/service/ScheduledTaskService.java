@@ -44,6 +44,148 @@ public class ScheduledTaskService {
 
     private static final DateTimeFormatter DATE_FORMATTER = DateTimeFormatter.ofPattern("dd/MM/yyyy");
 
+    /** Khoản nợ ròng giữa 2 người trong một lần chốt sao kê. */
+    private static class BilateralDebtEdge {
+        User debtor;
+        User creditor;
+        long netAmount;
+        long directDebtAmount;
+        long grossDebt;
+        long nettedCredit;
+        long transferredDebtAmount = 0L;
+        long offsetCreditAmount = 0L;
+        long cycleOffsetAmount = 0L;
+        // Cạnh A→B chỉ chuyển một phần sang A→C: tổng tiền đã chuyển, phần không khớp
+        // nguyên bill (remainder) và người nhận mới (C).
+        long transferOutAmount = 0L;
+        long transferOutRemainder = 0L;
+        User transferOutCreditor;
+        // Tên những người mà cạnh này nhận nợ thay (transferredDebtAmount) / được trả thay (offsetCreditAmount).
+        Set<String> transferredFromNames = new LinkedHashSet<>();
+        Set<String> offsetByNames = new LinkedHashSet<>();
+        // Bill của cạnh này đã chuyển nguyên vẹn sang yêu cầu trả thay của người khác.
+        long movedBillAmount = 0L;
+        Set<String> movedBillPayerNames = new LinkedHashSet<>();
+        List<TransactionSharingMember> debtShares = new ArrayList<>();
+        List<TransactionSharingMember> nettedShares = new ArrayList<>();
+        // Share của các cạnh đã về 0 và được gộp vào cạnh này: đóng khi cạnh này được trả.
+        List<TransactionSharingMember> transferredShares = new ArrayList<>();
+        // Cạnh đã về 0 và được gộp vào cạnh nào (để chuyển theo kế hoạch giao dịch tạm).
+        BilateralDebtEdge absorbedInto;
+        // Vòng triệt tiêu hoàn toàn: bill đã đánh dấu PAID ngay lúc chốt sao kê.
+        boolean settledNow;
+        PaymentRequest savedPr;
+    }
+
+    /**
+     * Giao dịch tạm "debtor nợ payer amount" cần tạo khi yêu cầu của {@code owner} hoàn tất
+     * mà yêu cầu của {@code counterpart} chưa hoàn tất; tự xóa khi counterpart hoàn tất.
+     * Nhờ vậy số dư suy ra từ các bill UNPAID luôn khớp số dư thực trong lúc chờ.
+     */
+    private record PlannedInterim(BilateralDebtEdge owner, BilateralDebtEdge counterpart, long amount,
+                                  User payer, User debtor, String title) {
+    }
+
+    private static BilateralDebtEdge resolve(BilateralDebtEdge edge) {
+        BilateralDebtEdge e = edge;
+        while (e.absorbedInto != null) e = e.absorbedInto;
+        return e;
+    }
+
+    /**
+     * Chọn các bill có tổng lớn nhất nhưng không vượt {@code limit} (ưu tiên ít bill hơn khi bằng tiền).
+     * Các bill này được chuyển nguyên vẹn sang yêu cầu trả thay, nên đóng ngay khi yêu cầu đó hoàn tất.
+     */
+    static List<TransactionSharingMember> pickBillsUpTo(List<TransactionSharingMember> bills, long limit) {
+        List<TransactionSharingMember> fit = bills.stream()
+                .filter(b -> b.getShareAmount() != null && b.getShareAmount() > 0 && b.getShareAmount() <= limit)
+                .collect(Collectors.toList());
+        List<TransactionSharingMember> picked = new ArrayList<>();
+        if (fit.size() <= 16) {
+            int bestMask = 0;
+            long best = 0L;
+            for (int mask = 1; mask < (1 << fit.size()); mask++) {
+                long sum = 0L;
+                for (int i = 0; i < fit.size(); i++) {
+                    if ((mask & (1 << i)) != 0) sum += fit.get(i).getShareAmount();
+                }
+                if (sum > limit) continue;
+                if (sum > best || (sum == best && Integer.bitCount(mask) < Integer.bitCount(bestMask))) {
+                    best = sum;
+                    bestMask = mask;
+                }
+            }
+            for (int i = 0; i < fit.size(); i++) {
+                if ((bestMask & (1 << i)) != 0) picked.add(fit.get(i));
+            }
+        } else {
+            long remaining = limit;
+            List<TransactionSharingMember> byAmount = new ArrayList<>(fit);
+            byAmount.sort(Comparator.comparing(TransactionSharingMember::getShareAmount).reversed());
+            for (TransactionSharingMember b : byAmount) {
+                if (b.getShareAmount() <= remaining) {
+                    picked.add(b);
+                    remaining -= b.getShareAmount();
+                }
+            }
+        }
+        return picked;
+    }
+
+    /**
+     * Chuyển các bill nợ của {@code from} khớp nguyên vẹn trong {@code limit} sang {@code to}
+     * (đóng khi yêu cầu của {@code to} hoàn tất). Trả về tổng tiền các bill đã chuyển.
+     */
+    private static long moveBills(BilateralDebtEdge from, BilateralDebtEdge to, long limit) {
+        List<TransactionSharingMember> picked = pickBillsUpTo(from.debtShares, limit);
+        long pickedSum = picked.stream().mapToLong(TransactionSharingMember::getShareAmount).sum();
+        from.debtShares.removeAll(picked);
+        to.transferredShares.addAll(picked);
+        from.grossDebt -= pickedSum;
+        from.directDebtAmount -= pickedSum;
+        if (pickedSum > 0) {
+            from.movedBillAmount += pickedSum;
+            from.movedBillPayerNames.add(to.debtor.getFullName());
+        }
+        return pickedSum;
+    }
+
+    private static boolean sameUser(User a, User b) {
+        return a.getId().equals(b.getId());
+    }
+
+    private static BilateralDebtEdge findEdge(List<BilateralDebtEdge> edges, User debtor, User creditor) {
+        for (BilateralDebtEdge e : edges) {
+            // Cạnh đã gộp vào cạnh khác không được dùng lại: kế hoạch giao dịch tạm của nó đã đi theo cạnh nhận.
+            if (e.absorbedInto != null) continue;
+            if (sameUser(e.debtor, debtor) && sameUser(e.creditor, creditor)) return e;
+        }
+        return null;
+    }
+
+    private static List<TransactionSharingMember> edgeShares(BilateralDebtEdge e) {
+        List<TransactionSharingMember> all = new ArrayList<>(e.debtShares);
+        all.addAll(e.nettedShares);
+        all.addAll(e.transferredShares);
+        return all;
+    }
+
+    private static void clearShares(BilateralDebtEdge e) {
+        e.debtShares = new ArrayList<>();
+        e.nettedShares = new ArrayList<>();
+        e.transferredShares = new ArrayList<>();
+    }
+
+    /**
+     * Cạnh {@code from} đã về 0: mọi share của nó (cả chiều nợ, chiều ngược và share đã gộp trước đó)
+     * chuyển sang {@code to}, để được đánh dấu PAID khi yêu cầu thanh toán của {@code to} hoàn tất.
+     */
+    private static void absorbShares(BilateralDebtEdge from, BilateralDebtEdge to) {
+        to.transferredShares.addAll(edgeShares(from));
+        clearShares(from);
+        from.absorbedInto = to;
+    }
+
     public static String formatPeriodTitle(LocalDateTime startDate, LocalDateTime endDate) {
         if (startDate == null || endDate == null) {
             return "Kỳ sao kê";
@@ -105,6 +247,40 @@ public class ScheduledTaskService {
         return processSummaryForGroup(group, now);
     }
 
+    /**
+     * Chạy tác vụ mà không ghi email sao kê vào outbox. Outbox dùng REQUIRES_NEW nên rollback
+     * transaction bên ngoài không đủ để chặn email; dùng cho xem trước kết quả cấn trừ.
+     */
+    private static final ThreadLocal<Boolean> SUPPRESS_EMAILS = ThreadLocal.withInitial(() -> false);
+
+    public <T> T withoutStatementEmails(java.util.function.Supplier<T> task) {
+        SUPPRESS_EMAILS.set(true);
+        try {
+            return task.get();
+        } finally {
+            SUPPRESS_EMAILS.remove();
+        }
+    }
+
+    /** Admin tất toán nhóm: như trưởng nhóm tất toán trước hạn nhưng không cần là trưởng nhóm. */
+    @Transactional
+    public ManualSettlementResponse settleGroupAsAdmin(UUID groupId) {
+        Group group = groupRepository.findById(groupId)
+                .orElseThrow(() -> new AppException("Nhóm không tồn tại", org.springframework.http.HttpStatus.NOT_FOUND));
+        LocalDateTime now = LocalDateTime.now(businessClock);
+        statementPeriodRepository.findTopByGroupIdOrderByEndDateDesc(groupId)
+                .filter(period -> period.getEndDate() != null
+                        && period.getEndDate().toLocalDate().equals(now.toLocalDate()))
+                .ifPresent(period -> {
+                    throw new AppException("Nhóm đã được tất toán trong ngày hôm nay", org.springframework.http.HttpStatus.CONFLICT);
+                });
+        return processSummaryForGroup(group, now);
+    }
+
+    public LocalDateTime businessNow() {
+        return LocalDateTime.now(businessClock);
+    }
+
     @Transactional
     public ManualSettlementResponse processSummaryForGroup(Group group, LocalDateTime endDate) {
         int createdPaymentRequests = 0;
@@ -153,23 +329,8 @@ public class ScheduledTaskService {
         int periodNumber = lastPeriodOpt.map(p -> p.getPeriodNumber() + 1).orElse(1);
         String periodDebtTitle = formatPeriodTitle(startDate, endDate);
 
-        class BilateralDebtEdge {
-            User debtor;
-            User creditor;
-            long netAmount;
-            long directDebtAmount;
-            long grossDebt;
-            long nettedCredit;
-            long transferredDebtAmount = 0L;
-            long offsetCreditAmount = 0L;
-            User transferredUser;
-            List<TransactionSharingMember> debtShares = new ArrayList<>();
-            List<TransactionSharingMember> nettedShares = new ArrayList<>();
-            List<TransactionSharingMember> transferredShares = new ArrayList<>();
-            PaymentRequest savedPr;
-        }
-
         List<BilateralDebtEdge> debtEdges = new ArrayList<>();
+        List<PlannedInterim> plannedInterims = new ArrayList<>();
 
         for (Map.Entry<String, List<TransactionSharingMember>> entry : pairMap.entrySet()) {
             String[] userIds = entry.getKey().split(":");
@@ -219,64 +380,27 @@ public class ScheduledTaskService {
             debtEdges.add(edge);
         }
 
-        // Cấn trừ nợ đa phương (Multilateral Netting Pass):
-        // Tìm các bộ ba (A, B, C) sao cho: A nợ B (edgeAB), B nợ C (edgeBC), và C là chủ nợ
-        for (BilateralDebtEdge edgeAB : new ArrayList<>(debtEdges)) {
-            if (edgeAB.netAmount <= 0) continue;
-            User userA = edgeAB.debtor;
-            User userB = edgeAB.creditor;
-
-            for (BilateralDebtEdge edgeBC : debtEdges) {
-                if (edgeBC.netAmount <= 0) continue;
-                if (!edgeBC.debtor.getId().equals(userB.getId())) continue;
-                User userC = edgeBC.creditor;
-                if (userC.getId().equals(userA.getId())) continue;
-
-                // Tìm edgeAC: A nợ C (nếu có)
-                BilateralDebtEdge edgeAC = null;
-                for (BilateralDebtEdge e : debtEdges) {
-                    if (e.debtor.getId().equals(userA.getId()) && e.creditor.getId().equals(userC.getId())) {
-                        edgeAC = e;
-                        break;
-                    }
-                }
-
-                long k = Math.min(edgeAB.netAmount, edgeBC.netAmount);
-                if (k > 0) {
-                    if (edgeAC == null) {
-                        edgeAC = new BilateralDebtEdge();
-                        edgeAC.debtor = userA;
-                        edgeAC.creditor = userC;
-                        edgeAC.netAmount = 0L;
-                        edgeAC.directDebtAmount = 0L;
-                        edgeAC.grossDebt = 0L;
-                        edgeAC.nettedCredit = 0L;
-                        debtEdges.add(edgeAC);
-                    }
-
-                    edgeAB.netAmount -= k;
-                    edgeBC.netAmount -= k;
-                    edgeBC.offsetCreditAmount += k;
-                    edgeBC.transferredUser = userA;
-
-                    edgeAC.netAmount += k;
-                    edgeAC.transferredDebtAmount += k;
-                    edgeAC.transferredUser = userB;
-                    edgeAC.transferredShares.addAll(edgeAB.debtShares);
-                    // When A-B is fully transferred, no A-B request remains to
-                    // settle its reverse-direction shares. Transfer those too,
-                    // so both directions close when A completes the replacement payment.
-                    // For a partial transfer, the remaining A-B request owns them.
-                    if (edgeAB.netAmount == 0L) {
-                        edgeAC.transferredShares.addAll(edgeAB.nettedShares);
-                    }
-
-                    log.info("Cấn trừ đa phương thành công: {} nợ {} ({}đ) chuyển sang trả {} thay cho {}. {} nợ {} còn {}đ, {} nợ {} thành {}đ",
-                            userA.getFullName(), userB.getFullName(), k,
-                            userC.getFullName(), userB.getFullName(),
-                            userB.getFullName(), userC.getFullName(), edgeBC.netAmount,
-                            userA.getFullName(), userC.getFullName(), edgeAC.netAmount);
-                    break;
+        // Cấn trừ nợ đa phương: lặp đến khi ổn định (mỗi bước giảm tổng nợ nên luôn dừng).
+        // 1. Triệt tiêu vòng 3 người A→B→C→A.
+        // 2. Chuyển nợ A→B, B→C thành A→C (lặp lại nên xử lý được chuỗi dài và vòng 4+ người).
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            while (cancelOneCycle(debtEdges, plannedInterims, group)) {
+                changed = true;
+            }
+            for (BilateralDebtEdge edgeAB : new ArrayList<>(debtEdges)) {
+                if (edgeAB.netAmount <= 0) continue;
+                for (BilateralDebtEdge edgeBC : new ArrayList<>(debtEdges)) {
+                    if (edgeAB.netAmount <= 0) break;
+                    if (edgeBC.netAmount <= 0 || !sameUser(edgeBC.debtor, edgeAB.creditor)) continue;
+                    if (sameUser(edgeBC.creditor, edgeAB.debtor)) continue;
+                    // C đang nợ A: đây là vòng, để bước triệt tiêu vòng xử lý (tránh chuyển khoản hai chiều).
+                    BilateralDebtEdge edgeCA = findEdge(debtEdges, edgeBC.creditor, edgeAB.debtor);
+                    if (edgeCA != null && edgeCA.netAmount > 0) continue;
+                    transferDebt(debtEdges, plannedInterims, edgeAB, edgeBC,
+                            Math.min(edgeAB.netAmount, edgeBC.netAmount));
+                    changed = true;
                 }
             }
         }
@@ -315,27 +439,49 @@ public class ScheduledTaskService {
             // Xây dựng công thức giải trình chi tiết
             String formula;
             String nettingDetailNote = null;
+            String extraTerms = (edge.cycleOffsetAmount > 0
+                    ? " - " + EmailService.money(edge.cycleOffsetAmount) + "đ (Cấn trừ nợ vòng)"
+                    : "")
+                    + (edge.transferOutRemainder > 0
+                    ? " - " + EmailService.money(edge.transferOutRemainder) + "đ (Chuyển sang trả "
+                            + edge.transferOutCreditor.getFullName() + ")"
+                    : "");
+            String transferredFrom = String.join(", ", edge.transferredFromNames);
+            String offsetBy = String.join(", ", edge.offsetByNames);
+            if (edge.offsetCreditAmount > 0) {
+                extraTerms += " - " + EmailService.money(edge.offsetCreditAmount) + "đ (Cấn trừ " + offsetBy + " trả thay)";
+            }
             if (edge.transferredDebtAmount > 0) {
                 // Ở row của người nhận nợ (Thành): không cần chú thích
                 nettingDetailNote = null;
-                formula = EmailService.money(edge.directDebtAmount) + "đ (Nợ gốc " + creditor.getFullName() + ") + "
-                        + EmailService.money(edge.transferredDebtAmount) + "đ (Nhận nợ thay " + edge.transferredUser.getFullName() + ") = "
+                formula = EmailService.money(edge.directDebtAmount) + "đ (Nợ gốc " + creditor.getFullName() + ")"
+                        + extraTerms + " + "
+                        + EmailService.money(edge.transferredDebtAmount) + "đ (Nhận nợ thay " + transferredFrom + ") = "
                         + EmailService.money(netAmount) + " VND";
             } else if (edge.offsetCreditAmount > 0) {
                 // Ở row của người được giảm nợ (Minh): ghi rõ "Đã cấn trừ khoản nợ của [Tên]: -[Số tiền]đ"
-                nettingDetailNote = "Đã cấn trừ khoản nợ của " + edge.transferredUser.getFullName() + ": -" + EmailService.money(edge.offsetCreditAmount) + "đ";
-                formula = EmailService.money(edge.directDebtAmount) + "đ (Nợ gốc " + creditor.getFullName() + ") - "
-                        + EmailService.money(edge.offsetCreditAmount) + "đ (Cấn trừ " + edge.transferredUser.getFullName() + " trả thay) = "
-                        + EmailService.money(netAmount) + " VND";
+                nettingDetailNote = "Đã cấn trừ khoản nợ của " + offsetBy + ": -" + EmailService.money(edge.offsetCreditAmount) + "đ";
+                formula = EmailService.money(edge.directDebtAmount) + "đ (Nợ gốc " + creditor.getFullName() + ")"
+                        + extraTerms + " = " + EmailService.money(netAmount) + " VND";
             } else if (nettedCredit > 0) {
-                formula = EmailService.money(grossDebt) + "đ (Nợ gốc) - " + EmailService.money(nettedCredit) + "đ (Cấn trừ) = " + EmailService.money(netAmount) + " VND";
+                formula = EmailService.money(grossDebt) + "đ (Nợ gốc) - " + EmailService.money(nettedCredit) + "đ (Cấn trừ)"
+                        + extraTerms + " = " + EmailService.money(netAmount) + " VND";
+            } else if (!extraTerms.isEmpty()) {
+                formula = EmailService.money(grossDebt) + "đ (Nợ gốc)" + extraTerms + " = " + EmailService.money(netAmount) + " VND";
             } else {
                 formula = EmailService.money(netAmount) + " VND";
             }
-
-            List<String> transferredShareIds = edge.transferredShares.stream()
-                    .map(s -> s.getId().toString())
-                    .collect(Collectors.toList());
+            if (nettingDetailNote == null && edge.transferOutAmount > 0) {
+                nettingDetailNote = "Đã chuyển " + EmailService.money(edge.transferOutAmount) + "đ sang trả "
+                        + edge.transferOutCreditor.getFullName() + " thay " + creditor.getFullName();
+            }
+            if (nettingDetailNote == null && edge.movedBillAmount > 0) {
+                nettingDetailNote = "Hóa đơn " + EmailService.money(edge.movedBillAmount) + "đ đã chuyển sang "
+                        + String.join(", ", edge.movedBillPayerNames) + " trả thay";
+            }
+            if (nettingDetailNote == null && edge.cycleOffsetAmount > 0) {
+                nettingDetailNote = "Đã cấn trừ nợ vòng: -" + EmailService.money(edge.cycleOffsetAmount) + "đ";
+            }
 
             Map<String, Object> breakdownMap = new LinkedHashMap<>();
             breakdownMap.put("grossDebt", grossDebt);
@@ -352,12 +498,12 @@ public class ScheduledTaskService {
             breakdownMap.put("directDebtAmount", edge.directDebtAmount);
             breakdownMap.put("transferredDebtAmount", edge.transferredDebtAmount);
             breakdownMap.put("offsetCreditAmount", edge.offsetCreditAmount);
+            breakdownMap.put("cycleOffsetAmount", edge.cycleOffsetAmount);
             breakdownMap.put("nettingDetailNote", nettingDetailNote);
-            if (edge.transferredUser != null) {
-                breakdownMap.put("transferredDebtorId", edge.transferredUser.getId().toString());
-                breakdownMap.put("transferredDebtorName", edge.transferredUser.getFullName());
+            // Tên hiển thị trên FE: người được nhận nợ thay, hoặc người đã trả thay.
+            if (!transferredFrom.isEmpty() || !offsetBy.isEmpty()) {
+                breakdownMap.put("transferredDebtorName", !transferredFrom.isEmpty() ? transferredFrom : offsetBy);
             }
-            breakdownMap.put("transferredShareIds", transferredShareIds);
 
             String breakdownJson = "{}";
             try {
@@ -400,29 +546,18 @@ public class ScheduledTaskService {
             createdPaymentRequests++;
         }
 
-        // Link các PaymentRequest đối ứng trong cấn trừ đa phương
-        for (BilateralDebtEdge edge1 : activeEdges) {
-            if (edge1.savedPr == null || edge1.transferredUser == null) continue;
-            for (BilateralDebtEdge edge2 : activeEdges) {
-                if (edge2.savedPr == null || edge1 == edge2) continue;
-                boolean isPair = (edge1.transferredDebtAmount > 0 && edge2.offsetCreditAmount > 0 &&
-                        edge1.transferredUser.getId().equals(edge2.debtor.getId()) &&
-                        edge2.transferredUser.getId().equals(edge1.debtor.getId()))
-                        ||
-                        (edge2.transferredDebtAmount > 0 && edge1.offsetCreditAmount > 0 &&
-                        edge2.transferredUser.getId().equals(edge1.debtor.getId()) &&
-                        edge1.transferredUser.getId().equals(edge2.debtor.getId()));
-
-                if (isPair) {
-                    try {
-                        Map<String, Object> map1 = objectMapper.readValue(edge1.savedPr.getBreakdownJson(), Map.class);
-                        map1.put("linkedPaymentRequestId", edge2.savedPr.getId().toString());
-                        edge1.savedPr.setBreakdownJson(objectMapper.writeValueAsString(map1));
-                        paymentRequestRepository.save(edge1.savedPr);
-                    } catch (Exception ex) {
-                        log.error("Lỗi cập nhật linkedPaymentRequestId: {}", ex.getMessage());
-                    }
-                }
+        // Lưu kế hoạch giao dịch tạm lên yêu cầu thanh toán. Cạnh đã gộp vào cạnh khác được
+        // thay bằng cạnh nhận; nếu hai bên đã gộp chung một yêu cầu thì không cần giao dịch tạm.
+        for (PlannedInterim plan : plannedInterims) {
+            BilateralDebtEdge owner = resolve(plan.owner());
+            BilateralDebtEdge counterpart = resolve(plan.counterpart());
+            if (owner == counterpart || counterpart.savedPr == null) continue;
+            if (owner.settledNow) {
+                // Phía owner đã "hoàn tất" ngay lúc chốt (vòng triệt tiêu hết): tạo giao dịch tạm luôn.
+                paymentRequestService.createInterimAdjustment(group, counterpart.savedPr.getId(), plan.amount(),
+                        plan.payer(), plan.debtor(), plan.title());
+            } else if (owner.savedPr != null) {
+                addInterimPlan(owner.savedPr, counterpart.savedPr, plan.amount(), plan.payer(), plan.debtor(), plan.title());
             }
         }
 
@@ -621,7 +756,7 @@ public class ScheduledTaskService {
             String businessKey = "STATEMENT:" + group.getId() + ":" + debtor.getId() + ":" + periodNumber;
             String subject = "Sao kê chi tiêu nhóm " + group.getName() + " - " + periodTitle;
 
-            emailOutboxService.recordOutbox(
+            if (!SUPPRESS_EMAILS.get()) emailOutboxService.recordOutbox(
                     EmailType.STATEMENT,
                     debtor.getEmail(),
                     debtor.getFullName(),
@@ -711,7 +846,7 @@ public class ScheduledTaskService {
             String businessKey = "STATEMENT_CREDIT:" + group.getId() + ":" + creditor.getId() + ":" + periodNumber;
             String subject = "Thông báo nhận tiền sao kê nhóm " + group.getName() + " - " + periodTitle;
 
-            emailOutboxService.recordOutbox(
+            if (!SUPPRESS_EMAILS.get()) emailOutboxService.recordOutbox(
                     EmailType.STATEMENT,
                     creditor.getEmail(),
                     creditor.getFullName(),
@@ -734,6 +869,144 @@ public class ScheduledTaskService {
                 .waitingApproveRequests((int) waitingCount)
                 .statementQueued(true)
                 .build();
+    }
+
+    /**
+     * Chuyển k từ A→B và B→C sang A→C. Cạnh về 0 được gộp vào A→C; cạnh còn dư chuyển các bill
+     * khớp nguyên vẹn sang A→C và lập kế hoạch giao dịch tạm cho phần lẻ. Trả về cạnh A→C.
+     */
+    private BilateralDebtEdge transferDebt(List<BilateralDebtEdge> debtEdges, List<PlannedInterim> plannedInterims,
+                                           BilateralDebtEdge edgeAB, BilateralDebtEdge edgeBC, long k) {
+        User userA = edgeAB.debtor;
+        User userB = edgeAB.creditor;
+        User userC = edgeBC.creditor;
+        BilateralDebtEdge edgeAC = findEdge(debtEdges, userA, userC);
+        if (edgeAC == null) {
+            edgeAC = new BilateralDebtEdge();
+            edgeAC.debtor = userA;
+            edgeAC.creditor = userC;
+            debtEdges.add(edgeAC);
+        }
+
+        edgeAB.netAmount -= k;
+        edgeBC.netAmount -= k;
+        edgeAC.netAmount += k;
+        edgeAC.transferredDebtAmount += k;
+        edgeAC.transferredFromNames.add(userB.getFullName());
+
+        if (edgeAB.netAmount == 0L) {
+            absorbShares(edgeAB, edgeAC);
+        } else {
+            // A–B chuyển một phần: A vẫn còn nợ B, yêu cầu A→B giữ các bill còn lại.
+            long remainder = k - moveBills(edgeAB, edgeAC, k);
+            edgeAB.transferOutAmount += k;
+            edgeAB.transferOutRemainder += remainder;
+            edgeAB.transferOutCreditor = userC;
+            if (remainder > 0) {
+                // A trả C trước: bill A–B còn UNPAID đủ nhưng A đã trả thay phần lẻ → "B nợ A".
+                plannedInterims.add(new PlannedInterim(edgeAC, edgeAB, remainder, userA, userB,
+                        "[Cấn trừ sao kê] " + userA.getFullName() + " đã trả " + userC.getFullName()
+                                + " thay " + userB.getFullName() + " (chờ " + userA.getFullName()
+                                + " trả " + userB.getFullName() + ")"));
+                // A trả B trước: bill A–B đã PAID đủ nhưng A còn phải trả C phần lẻ → "A nợ B".
+                plannedInterims.add(new PlannedInterim(edgeAB, edgeAC, remainder, userB, userA,
+                        "[Cấn trừ sao kê] " + userA.getFullName() + " còn trả " + userC.getFullName()
+                                + " thay " + userB.getFullName() + " (chờ " + userA.getFullName()
+                                + " trả " + userC.getFullName() + ")"));
+            }
+        }
+        if (edgeBC.netAmount == 0L) {
+            absorbShares(edgeBC, edgeAC);
+        } else {
+            // B–C còn dư: B vẫn còn trả C phần còn lại qua yêu cầu B→C.
+            long remainder = k - moveBills(edgeBC, edgeAC, k);
+            edgeBC.offsetCreditAmount += remainder;
+            if (remainder > 0) {
+                edgeBC.offsetByNames.add(userA.getFullName());
+                // A trả C trước: bill B–C còn UNPAID đủ nhưng A đã trả thay phần lẻ → "C nợ B".
+                plannedInterims.add(new PlannedInterim(edgeAC, edgeBC, remainder, userB, userC,
+                        "[Cấn trừ sao kê] " + userA.getFullName() + " đã trả " + userC.getFullName()
+                                + " thay " + userB.getFullName() + " (chờ " + userB.getFullName()
+                                + " trả " + userC.getFullName() + ")"));
+                // B trả C trước: bill B–C đã PAID đủ nhưng phần lẻ còn chờ A trả C → "B nợ C".
+                plannedInterims.add(new PlannedInterim(edgeBC, edgeAC, remainder, userC, userB,
+                        "[Cấn trừ sao kê] " + userC.getFullName() + " tạm ứng phần "
+                                + userA.getFullName() + " trả thay " + userB.getFullName()
+                                + " (chờ " + userA.getFullName() + " trả " + userC.getFullName() + ")"));
+            }
+        }
+        log.info("Cấn trừ đa phương: {} nợ {} {}đ chuyển sang trả {}", userA.getFullName(), userB.getFullName(),
+                k, userC.getFullName());
+        return edgeAC;
+    }
+
+    /**
+     * Tìm một vòng A→B→C→A và triệt tiêu t = min của vòng: chuyển A→B, B→C thành A→C (có kế hoạch
+     * giao dịch tạm như chuyển nợ thường), rồi cấn trừ A→C với C→A. Trả về false nếu không còn vòng.
+     */
+    private boolean cancelOneCycle(List<BilateralDebtEdge> debtEdges, List<PlannedInterim> plannedInterims, Group group) {
+        for (BilateralDebtEdge e1 : debtEdges) {
+            if (e1.netAmount <= 0) continue;
+            for (BilateralDebtEdge e2 : debtEdges) {
+                if (e2.netAmount <= 0 || !sameUser(e2.debtor, e1.creditor)) continue;
+                if (sameUser(e2.creditor, e1.debtor)) continue;
+                BilateralDebtEdge e3 = findEdge(debtEdges, e2.creditor, e1.debtor);
+                if (e3 == null || e3.netAmount <= 0) continue;
+
+                long t = Math.min(e1.netAmount, Math.min(e2.netAmount, e3.netAmount));
+                BilateralDebtEdge edgeAC = transferDebt(debtEdges, plannedInterims, e1, e2, t);
+                // A→C (= t) cấn trừ với C→A: A→C về 0.
+                edgeAC.netAmount -= t;
+                e3.netAmount -= t;
+                e3.cycleOffsetAmount += t;
+                if (e3.netAmount > 0) {
+                    absorbShares(edgeAC, e3);
+                } else {
+                    BilateralDebtEdge survivor = e1.netAmount > 0 ? e1 : (e2.netAmount > 0 ? e2 : null);
+                    if (survivor != null) {
+                        absorbShares(edgeAC, survivor);
+                        absorbShares(e3, survivor);
+                    } else {
+                        // Vòng triệt tiêu hoàn toàn: giống cấn trừ 2 chiều bằng nhau.
+                        LocalDateTime now = LocalDateTime.now();
+                        for (BilateralDebtEdge e : List.of(edgeAC, e3)) {
+                            for (TransactionSharingMember sm : edgeShares(e)) {
+                                sm.setIsPaid(true);
+                                sm.setPaidAt(now);
+                                sharingMemberRepository.save(sm);
+                            }
+                            clearShares(e);
+                            e.settledNow = true;
+                        }
+                    }
+                }
+                log.info("Triệt tiêu nợ vòng {}đ giữa {}, {} và {} trong nhóm {}", t,
+                        e1.debtor.getFullName(), e2.debtor.getFullName(), e3.debtor.getFullName(), group.getName());
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @SuppressWarnings("unchecked")
+    private void addInterimPlan(PaymentRequest owner, PaymentRequest counterpart, long amount,
+                                User payer, User debtor, String title) {
+        try {
+            Map<String, Object> map = objectMapper.readValue(owner.getBreakdownJson(), Map.class);
+            List<Map<String, Object>> plans = (List<Map<String, Object>>) map.computeIfAbsent(
+                    "interimPlans", key -> new ArrayList<Map<String, Object>>());
+            Map<String, Object> plan = new LinkedHashMap<>();
+            plan.put("counterpartPaymentRequestId", counterpart.getId().toString());
+            plan.put("amount", amount);
+            plan.put("payerId", payer.getId().toString());
+            plan.put("debtorId", debtor.getId().toString());
+            plan.put("title", title);
+            plans.add(plan);
+            owner.setBreakdownJson(objectMapper.writeValueAsString(map));
+            paymentRequestRepository.save(owner);
+        } catch (Exception ex) {
+            log.error("Lỗi lưu kế hoạch giao dịch tạm cho request {}: {}", owner.getId(), ex.getMessage());
+        }
     }
 
     /**

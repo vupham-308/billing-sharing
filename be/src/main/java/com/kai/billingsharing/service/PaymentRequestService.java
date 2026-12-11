@@ -106,6 +106,10 @@ public class PaymentRequestService {
             throw new AppException("Bạn không có quyền xem mã QR thanh toán của yêu cầu này", HttpStatus.FORBIDDEN);
         }
 
+        if (request.getStatus() == PaymentRequestStatus.CANCELLED) {
+            throw new AppException("Yêu cầu thanh toán đã bị hủy, không thể tạo mã QR", HttpStatus.CONFLICT);
+        }
+
         String debtorBankName = resolveDebtorName(request.getDebtor());
         if (request.getIdentify() == null || request.getIdentify().isBlank()) {
             String identify = generateUniqueIdentify();
@@ -278,10 +282,10 @@ public class PaymentRequestService {
         // Luôn dọn dẹp các giao dịch điều chỉnh trung gian đang chờ request này hoàn tất
         cleanUpInterimAdjustments(saved.getId());
 
-        // Xử lý cấn trừ đa phương & giao dịch điều chỉnh trung gian
+        // Cấn trừ đa phương: tạo giao dịch tạm theo kế hoạch đã lưu lúc chốt sao kê
         PaymentRequestBreakdownResponse breakdown = parseBreakdownJson(saved.getBreakdownJson());
         if (breakdown != null) {
-            handleMultilateralNettingCompletion(saved, breakdown, now);
+            createPlannedInterimAdjustments(saved, breakdown);
         }
 
         // Ghi nhận EmailOutbox báo cho người nợ (Debtor)
@@ -291,6 +295,8 @@ public class PaymentRequestService {
             String txTitle = resolveTransactionTitle(saved);
             String message = "SEPAY_WEBHOOK".equalsIgnoreCase(source)
                     ? "Hệ thống SePay đã tự động xác nhận giao dịch chuyển khoản cho \"" + txTitle + "\". Khoản nợ đã được hoàn tất thành công."
+                    : "ADMIN".equalsIgnoreCase(source)
+                    ? "Quản trị viên đã xác nhận khoản thanh toán cho \"" + txTitle + "\". Khoản nợ đã được hoàn tất thành công."
                     : "Chủ nợ (" + saved.getCreditor().getFullName() + ") đã xác nhận nhận tiền cho \"" + txTitle + "\". Khoản nợ đã được hoàn tất thành công.";
             String html = emailService.buildPaymentNotificationHtml(
                     "Thanh Toán Đã Được Duyệt Thành Công",
@@ -530,6 +536,14 @@ public class PaymentRequestService {
             return Map.of("success", false, "message", "Không tìm thấy yêu cầu thanh toán với mã: " + identify);
         }
 
+        if (request.getStatus() == PaymentRequestStatus.CANCELLED) {
+            // Tiền về cho yêu cầu đã hủy: không tự hoàn tất, admin xử lý tay (hoàn tiền hoặc ghi nhận).
+            log.warn("Nhận chuyển khoản cho PaymentRequest đã hủy {} (identify={}, amount={})",
+                    request.getId(), identify, payload.getTransferAmount());
+            return Map.of("success", false, "message", "Yêu cầu thanh toán đã bị hủy; cần quản trị viên xử lý",
+                    "paymentRequestId", request.getId().toString());
+        }
+
         if (request.getStatus() == PaymentRequestStatus.COMPLETED) {
             log.info("PaymentRequest {} (identify={}) đã hoàn tất trước đó", request.getId(), identify);
             return Map.of("success", true, "message", "Giao dịch đã được hoàn tất trước đó", "paymentRequestId", request.getId().toString());
@@ -574,98 +588,49 @@ public class PaymentRequestService {
                 .orElse(debtor.getFullName());
     }
 
-    private void handleMultilateralNettingCompletion(PaymentRequest saved, PaymentRequestBreakdownResponse breakdown, LocalDateTime now) {
-        // Trường hợp 1: A chuyển cho C trước (A là người nhận nợ thay B: transferredDebtAmount > 0)
-        if (breakdown.getTransferredDebtAmount() != null && breakdown.getTransferredDebtAmount() > 0) {
-            // Tất cả các hóa đơn A nợ B (10k) chuyển thành PAID
-            if (breakdown.getTransferredShareIds() != null && !breakdown.getTransferredShareIds().isEmpty()) {
-                for (UUID shareId : breakdown.getTransferredShareIds()) {
-                    sharingMemberRepository.findById(shareId).ifPresent(sm -> {
-                        sm.setIsPaid(true);
-                        sm.setPaidAt(now);
-                        sharingMemberRepository.save(sm);
-                    });
-                }
-            }
-
-            // Kiểm tra PaymentRequest đối ứng của B (linkedPaymentRequestId)
-            UUID linkedPrId = breakdown.getLinkedPaymentRequestId();
-            PaymentRequest linkedPr = linkedPrId != null ? paymentRequestRepository.findById(linkedPrId).orElse(null) : null;
-
-            // Nếu B chưa chuyển thành công (linkedPr chưa COMPLETED)
-            if (linkedPr != null && linkedPr.getStatus() != PaymentRequestStatus.COMPLETED) {
-                User userB = breakdown.getTransferredDebtorId() != null
-                        ? userRepository.findById(breakdown.getTransferredDebtorId()).orElse(null)
-                        : null;
-                User userC = saved.getCreditor();
-                Group group = saved.getGroup() != null ? saved.getGroup() : (saved.getTransaction() != null ? saved.getTransaction().getGroup() : null);
-
-                if (userB != null && userC != null && group != null) {
-                    User userA = saved.getDebtor();
-                    String title = "[Cấn trừ sao kê] " + userB.getFullName() + " cấn trừ qua " + userC.getFullName() + " (" + userA.getFullName() + " đã trả thay)";
-                    Transaction interimTx = Transaction.builder()
-                            .title(title)
-                            .totalAmount(breakdown.getTransferredDebtAmount())
-                            .payer(userB)
-                            .group(group)
-                            .isAdjustment(true)
-                            .adjustmentType("NETTING_INTERIM_B_TO_C")
-                            .relatedPaymentRequestId(linkedPr.getId()) // Gắn với PR của B để khi B chuyển sẽ tự động xóa
-                            .build();
-                    Transaction savedTx = transactionRepository.save(interimTx);
-
-                    TransactionSharingMember interimShare = TransactionSharingMember.builder()
-                            .transaction(savedTx)
-                            .user(userC)
-                            .shareAmount(breakdown.getTransferredDebtAmount())
-                            .isPaid(false)
-                            .build();
-                    sharingMemberRepository.save(interimShare);
-                    log.info("Đã tạo giao dịch điều chỉnh trung gian {} (id={}, số tiền={}) vì {} đã chuyển nhưng {} chưa chuyển",
-                            title, savedTx.getId(), breakdown.getTransferredDebtAmount(), userA.getFullName(), userB.getFullName());
-                }
-            }
+    /**
+     * Cấn trừ đa phương chuyển một phần, phần lẻ không khớp nguyên bill: yêu cầu nào hoàn tất trước thì
+     * tạo giao dịch tạm gắn với yêu cầu đối ứng, để số dư suy ra từ bill UNPAID khớp thực tế.
+     * Giao dịch tạm tự xóa khi yêu cầu đối ứng hoàn tất (cleanUpInterimAdjustments).
+     */
+    private void createPlannedInterimAdjustments(PaymentRequest saved, PaymentRequestBreakdownResponse breakdown) {
+        if (breakdown.getInterimPlans() == null) return;
+        Group group = saved.getGroup() != null ? saved.getGroup()
+                : (saved.getTransaction() != null ? saved.getTransaction().getGroup() : null);
+        if (group == null) return;
+        for (PaymentRequestBreakdownResponse.InterimPlan plan : breakdown.getInterimPlans()) {
+            if (plan.getCounterpartPaymentRequestId() == null || plan.getAmount() == null || plan.getAmount() <= 0) continue;
+            PaymentRequest counterpart = paymentRequestRepository.findById(plan.getCounterpartPaymentRequestId()).orElse(null);
+            // Đối ứng đã hoàn tất hoặc đã hủy: không còn ai để tự xóa giao dịch tạm.
+            if (counterpart == null || counterpart.getStatus() == PaymentRequestStatus.COMPLETED
+                    || counterpart.getStatus() == PaymentRequestStatus.CANCELLED) continue;
+            User payer = plan.getPayerId() != null ? userRepository.findById(plan.getPayerId()).orElse(null) : null;
+            User debtor = plan.getDebtorId() != null ? userRepository.findById(plan.getDebtorId()).orElse(null) : null;
+            if (payer == null || debtor == null) continue;
+            createInterimAdjustment(group, counterpart.getId(), plan.getAmount(), payer, debtor, plan.getTitle());
         }
+    }
 
-        // Trường hợp 2: B chuyển cho C trước (B là người được cấn trừ giảm nợ: offsetCreditAmount > 0)
-        if (breakdown.getOffsetCreditAmount() != null && breakdown.getOffsetCreditAmount() > 0) {
-            UUID linkedPrId = breakdown.getLinkedPaymentRequestId();
-            PaymentRequest linkedPr = linkedPrId != null ? paymentRequestRepository.findById(linkedPrId).orElse(null) : null;
-
-            // Nếu A chưa chuyển thành công (linkedPr chưa COMPLETED)
-            if (linkedPr != null && linkedPr.getStatus() != PaymentRequestStatus.COMPLETED) {
-                User userB = saved.getDebtor(); // B
-                User userC = saved.getCreditor(); // C
-                User userA = breakdown.getTransferredDebtorId() != null
-                        ? userRepository.findById(breakdown.getTransferredDebtorId()).orElse(null)
-                        : null; // A
-                Group group = saved.getGroup() != null ? saved.getGroup() : (saved.getTransaction() != null ? saved.getTransaction().getGroup() : null);
-
-                if (userB != null && userA != null && group != null) {
-                    String title = "[Cấn trừ sao kê] " + userC.getFullName() + " tạm ứng nợ của " + userA.getFullName() + " (chờ " + userA.getFullName() + " trả " + userC.getFullName() + ")";
-                    Transaction interimTx = Transaction.builder()
-                            .title(title)
-                            .totalAmount(breakdown.getOffsetCreditAmount())
-                            .payer(userC)
-                            .group(group)
-                            .isAdjustment(true)
-                            .adjustmentType("NETTING_INTERIM_C_TO_B")
-                            .relatedPaymentRequestId(linkedPr.getId()) // Gắn với PR của A để khi A chuyển sẽ tự động xóa
-                            .build();
-                    Transaction savedTx = transactionRepository.save(interimTx);
-
-                    TransactionSharingMember interimShare = TransactionSharingMember.builder()
-                            .transaction(savedTx)
-                            .user(userB)
-                            .shareAmount(breakdown.getOffsetCreditAmount())
-                            .isPaid(false)
-                            .build();
-                    sharingMemberRepository.save(interimShare);
-                    log.info("Đã tạo giao dịch điều chỉnh trung gian {} (id={}, số tiền={}) vì {} đã chuyển nhưng {} chưa chuyển",
-                            title, savedTx.getId(), breakdown.getOffsetCreditAmount(), userB.getFullName(), userA.getFullName());
-                }
-            }
-        }
+    /** Giao dịch tạm "debtor nợ payer amount", tự xóa khi request {@code relatedPaymentRequestId} hoàn tất. */
+    public void createInterimAdjustment(Group group, UUID relatedPaymentRequestId, long amount,
+                                        User payer, User debtor, String title) {
+        Transaction interimTx = transactionRepository.save(Transaction.builder()
+                .title(title != null ? title : "[Cấn trừ sao kê] Điều chỉnh tạm")
+                .totalAmount(amount)
+                .payer(payer)
+                .group(group)
+                .isAdjustment(true)
+                .adjustmentType("NETTING_INTERIM")
+                .relatedPaymentRequestId(relatedPaymentRequestId)
+                .build());
+        sharingMemberRepository.save(TransactionSharingMember.builder()
+                .transaction(interimTx)
+                .user(debtor)
+                .shareAmount(amount)
+                .isPaid(false)
+                .build());
+        log.info("Đã tạo giao dịch điều chỉnh tạm {} ({}đ), tự xóa khi request {} hoàn tất",
+                interimTx.getId(), amount, relatedPaymentRequestId);
     }
 
     private void cleanUpInterimAdjustments(UUID paymentRequestId) {

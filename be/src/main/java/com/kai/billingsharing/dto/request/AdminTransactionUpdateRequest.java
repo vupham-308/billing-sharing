@@ -8,7 +8,8 @@ import java.util.UUID;
 public record AdminTransactionUpdateRequest(
         @NotBlank @Size(max = 255) String title,
         @NotNull @PositiveOrZero Long totalAmount,
-        @NotEmpty List<@Valid ShareUpdate> sharingMembers) {
+        @NotEmpty List<@Valid ShareUpdate> sharingMembers,
+        @Size(max = 1000) String reason) {
     public record ShareUpdate(@NotNull UUID id, @NotNull @PositiveOrZero Long shareAmount,
                               @NotNull Boolean isPaid) {}
 }

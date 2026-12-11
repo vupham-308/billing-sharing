@@ -1,0 +1,37 @@
+/**
+ * Chuyển breakdown của backend thành các dòng "Vì sao là …", mỗi dòng kèm danh sách hóa đơn nếu có.
+ * Tổng các dòng luôn bằng số tiền của khoản chuyển: phần chênh (nếu có) thành một dòng riêng.
+ */
+export function breakdownLines(b, from, to, amount) {
+  if (!b) return [];
+  const low = (name) => (name === "Bạn" ? "bạn" : name);
+  const sum = (items) => items.reduce((s, x) => s + (x.amount || 0), 0);
+  const debtItems = b.debtItems || [];
+  const nettedItems = b.nettedItems || [];
+  const lines = [];
+  const gross = debtItems.length ? sum(debtItems) : b.grossDebt || 0;
+  if (gross) {
+    lines.push({ label: `Phần của ${low(from)} trong ${debtItems.length ? `${debtItems.length} ` : ""}hóa đơn ${low(to)} trả`, amount: gross, sign: 1, items: debtItems });
+  }
+  const netted = nettedItems.length ? sum(nettedItems) : b.nettedCredit || 0;
+  if (netted) {
+    lines.push({ label: `Trừ phần của ${low(to)} trong ${nettedItems.length ? `${nettedItems.length} ` : ""}hóa đơn ${low(from)} trả`, amount: netted, sign: -1, items: nettedItems });
+  }
+  const third = b.transferredDebtorName || "thành viên khác";
+  if (b.transferredDebtAmount > 0) {
+    lines.push({ label: `Trả thay khoản ${third} nợ ${low(to)}`, amount: b.transferredDebtAmount, sign: 1, items: [] });
+  }
+  if (b.offsetCreditAmount > 0) {
+    lines.push({ label: `${third} nợ ${low(from)}, chuyển thẳng cho ${low(to)}`, amount: b.offsetCreditAmount, sign: -1, items: [] });
+  }
+  if (b.cycleOffsetAmount > 0) {
+    lines.push({ label: "Bù trừ nợ vòng giữa các thành viên", amount: b.cycleOffsetAmount, sign: -1, items: [] });
+  }
+  const total = lines.reduce((s, l) => s + l.sign * l.amount, 0);
+  const target = amount ?? b.netAmount;
+  if (lines.length && target != null && total !== target) {
+    const diff = target - total;
+    lines.push({ label: "Điều chỉnh khi cấn trừ với thành viên khác", amount: Math.abs(diff), sign: diff < 0 ? -1 : 1, items: [] });
+  }
+  return lines;
+}

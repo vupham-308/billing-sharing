@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, UUID> {
+public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, UUID>, org.springframework.data.jpa.repository.JpaSpecificationExecutor<PaymentRequest> {
 
     @org.springframework.data.jpa.repository.Query("SELECT DISTINCT pr FROM PaymentRequest pr LEFT JOIN pr.sharingMembers sm " +
             "LEFT JOIN pr.transaction tx LEFT JOIN pr.sharingMember primaryShare " +
@@ -43,6 +43,18 @@ public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, 
     boolean existsBySharingMemberIdAndStatusIn(@org.springframework.data.repository.query.Param("sharingMemberId") UUID sharingMemberId, @org.springframework.data.repository.query.Param("statuses") java.util.Collection<PaymentRequestStatus> statuses);
 
     Optional<PaymentRequest> findByIdentify(String identify);
+
+    /** [shareId, prId, status] cho mọi yêu cầu chứa phần chia (qua join table hoặc share chính). */
+    @org.springframework.data.jpa.repository.Query("SELECT s.id, pr.id, pr.status FROM PaymentRequest pr JOIN pr.sharingMembers s WHERE s.id IN :ids")
+    List<Object[]> findLinksBySharesInCollection(@org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
+
+    @org.springframework.data.jpa.repository.Query("SELECT pr.sharingMember.id, pr.id, pr.status FROM PaymentRequest pr WHERE pr.sharingMember.id IN :ids")
+    List<Object[]> findLinksByPrimaryShare(@org.springframework.data.repository.query.Param("ids") java.util.Collection<UUID> ids);
+
+    List<PaymentRequest> findByBreakdownJsonContaining(String fragment);
+
+    @org.springframework.data.jpa.repository.Query("SELECT DISTINCT pr FROM PaymentRequest pr LEFT JOIN FETCH pr.sharingMembers WHERE pr.status IN :statuses")
+    List<PaymentRequest> findWithSharesByStatusIn(@org.springframework.data.repository.query.Param("statuses") java.util.Collection<PaymentRequestStatus> statuses);
 
     boolean existsByIdentify(String identify);
 }

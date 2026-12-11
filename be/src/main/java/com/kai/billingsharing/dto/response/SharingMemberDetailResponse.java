@@ -21,4 +21,7 @@ public class SharingMemberDetailResponse {
     private Long shareAmount;
     private Boolean isPaid;
     private LocalDateTime paidAt;
+    // Chỉ trang admin điền: yêu cầu thanh toán chứa phần chia này (ưu tiên yêu cầu đang chờ).
+    private UUID paymentRequestId;
+    private String paymentRequestStatus;
 }

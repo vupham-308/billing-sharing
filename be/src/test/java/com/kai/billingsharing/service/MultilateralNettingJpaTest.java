@@ -115,6 +115,410 @@ class MultilateralNettingJpaTest {
         }
     }
 
+    private PaymentRequestService payments;
+    private ScheduledTaskService settlement;
+
+    private void services() {
+        EmailService email = mock(EmailService.class);
+        when(email.getDashboardUrl()).thenReturn("https://test.example");
+        EmailOutboxService outbox = mock(EmailOutboxService.class);
+        payments = new PaymentRequestService(requests, paymentInfos, shares, transactions, members, users, outbox, email);
+        settlement = new ScheduledTaskService(groups, shares, requests, paymentInfos, periods, outbox, email,
+                tokens, payments, Clock.systemUTC());
+    }
+
+    private List<PaymentRequest> settle(UUID groupId, LocalDateTime at) {
+        settlement.processSummaryForGroup(groups.findById(groupId).orElseThrow(), at);
+        reload();
+        return requests.findByTransactionGroupIdAndStatusIn(groupId, List.of(PaymentRequestStatus.PENDING));
+    }
+
+    private PaymentRequest request(List<PaymentRequest> pending, UUID debtorId, UUID creditorId) {
+        return pending.stream().filter(p -> p.getDebtor().getId().equals(debtorId)
+                && p.getCreditor().getId().equals(creditorId)).findFirst().orElseThrow();
+    }
+
+    private boolean paid(UUID shareId) {
+        return shares.findById(shareId).orElseThrow().getIsPaid();
+    }
+
+    private void assertSettled(UUID groupId, List<UUID> userIds) {
+        assertTrue(shares.findByTransactionGroupIdAndIsPaidFalse(groupId).isEmpty());
+        for (UUID id : userIds) assertEquals(0L, users.findById(id).orElseThrow().getBalance());
+        // Chốt sao kê kỳ sau không được sinh lại nợ đã trả.
+        assertTrue(settle(groupId, LocalDateTime.now().plusMonths(1)).isEmpty());
+    }
+
+    @org.junit.jupiter.api.Test
+    void bcFullyOffsetClosesBcSharesWhenAPaysC() {
+        services();
+        User a = user("A", -500000L), b = user("B", 0L), c = user("C", 500000L);
+        Group group = Group.builder().name("bc-zero").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 500000L);
+        UUID bc = invoice(group, c, b, 500000L);
+        UUID cb = invoice(group, b, c, 20000L); // chiều ngược C nợ B
+        UUID bcExtra = invoice(group, c, b, 20000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(1, pending.size());
+        PaymentRequest prA = request(pending, a.getId(), c.getId());
+        assertEquals(500000L, prA.getAmount());
+
+        complete(payments, prA.getId(), c.getId());
+        for (UUID id : List.of(ab, bc, cb, bcExtra)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
+    @ParameterizedTest(name = "A pays C first={0}")
+    @CsvSource({"true", "false"})
+    void partialTransferMovesExactlyMatchingBillToReplacementPayment(boolean aPaysCFirst) {
+        services();
+        User a = user("A", -500000L), b = user("B", 300000L), c = user("C", 200000L);
+        Group group = Group.builder().name("partial-exact").createdBy(c).build();
+        em.persist(group);
+        UUID ab1 = invoice(group, b, a, 300000L);
+        UUID ab2 = invoice(group, b, a, 200000L);
+        UUID bc = invoice(group, c, b, 200000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(2, pending.size());
+        PaymentRequest prAC = request(pending, a.getId(), c.getId());
+        PaymentRequest prAB = request(pending, a.getId(), b.getId());
+        assertEquals(200000L, prAC.getAmount());
+        assertEquals(300000L, prAB.getAmount());
+        assertEquals(Set.of(ab2, bc), ids(prAC));
+        assertEquals(Set.of(ab1), ids(prAB));
+        UUID prACId = prAC.getId(), prABId = prAB.getId();
+
+        if (aPaysCFirst) {
+            complete(payments, prACId, c.getId());
+            assertFalse(paid(ab1), "A vẫn còn nợ B 300.000đ");
+            assertPaid(ab2);
+            assertPaid(bc);
+        } else {
+            complete(payments, prABId, b.getId());
+            assertPaid(ab1);
+            assertFalse(paid(ab2), "Bill 200.000đ đi theo yêu cầu A→C");
+            assertFalse(paid(bc));
+        }
+        // Bill khớp đúng số tiền chuyển: không cần giao dịch tạm.
+        assertTrue(transactions.findByRelatedPaymentRequestId(prACId).isEmpty());
+        assertTrue(transactions.findByRelatedPaymentRequestId(prABId).isEmpty());
+        assertDerivedBalances(a, b, c);
+
+        if (aPaysCFirst) complete(payments, prABId, b.getId());
+        else complete(payments, prACId, c.getId());
+        for (UUID id : List.of(ab1, ab2, bc)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
+    @ParameterizedTest(name = "A pays C first={0}")
+    @CsvSource({"true", "false"})
+    void partialTransferRemainderUsesInterimAdjustmentUntilOtherPaymentCompletes(boolean aPaysCFirst) {
+        services();
+        User a = user("A", -500000L), b = user("B", 300000L), c = user("C", 200000L);
+        Group group = Group.builder().name("partial-remainder").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 500000L);
+        UUID bc = invoice(group, c, b, 200000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(2, pending.size());
+        PaymentRequest prAC = request(pending, a.getId(), c.getId());
+        PaymentRequest prAB = request(pending, a.getId(), b.getId());
+        assertEquals(200000L, prAC.getAmount());
+        assertEquals(300000L, prAB.getAmount());
+        assertEquals(Set.of(bc), ids(prAC));
+        assertEquals(Set.of(ab), ids(prAB));
+        assertTrue(payments.parseBreakdownJson(prAB.getBreakdownJson()).getFormula().contains("Chuyển sang trả C"));
+        UUID prACId = prAC.getId(), prABId = prAB.getId();
+
+        UUID waitingFor;
+        if (aPaysCFirst) {
+            complete(payments, prACId, c.getId());
+            assertFalse(paid(ab));
+            assertPaid(bc);
+            waitingFor = prABId;
+        } else {
+            complete(payments, prABId, b.getId());
+            assertPaid(ab);
+            assertFalse(paid(bc));
+            waitingFor = prACId;
+        }
+        List<Transaction> interim = transactions.findByRelatedPaymentRequestId(waitingFor);
+        assertEquals(1, interim.size());
+        assertTrue(interim.get(0).getIsAdjustment());
+        assertEquals(200000L, interim.get(0).getTotalAmount());
+        // A trả C trước: "B nợ A 200"; A trả B trước: "A nợ B 200".
+        assertEquals(aPaysCFirst ? a.getId() : b.getId(), interim.get(0).getPayer().getId());
+        assertEquals(aPaysCFirst ? b.getId() : a.getId(),
+                shares.findByTransactionId(interim.get(0).getId()).get(0).getUser().getId());
+        assertDerivedBalances(a, b, c);
+
+        if (aPaysCFirst) complete(payments, prABId, b.getId());
+        else complete(payments, prACId, c.getId());
+        assertTrue(transactions.findByRelatedPaymentRequestId(waitingFor).isEmpty());
+        for (UUID id : List.of(ab, bc)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
+    @org.junit.jupiter.api.Test
+    void bcRemainderMovesExactlyMatchingBcBillWithoutInterim() {
+        services();
+        User a = user("A", -600000L), b = user("B", -400000L), c = user("C", 1000000L);
+        Group group = Group.builder().name("bc-exact").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 100000L);
+        UUID ac = invoice(group, c, a, 500000L);
+        UUID bc100 = invoice(group, c, b, 100000L);
+        UUID bc400 = invoice(group, c, b, 400000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        PaymentRequest prA = request(pending, a.getId(), c.getId());
+        PaymentRequest prB = request(pending, b.getId(), c.getId());
+        assertEquals(600000L, prA.getAmount());
+        assertEquals(400000L, prB.getAmount());
+        assertEquals(Set.of(ab, ac, bc100), ids(prA));
+        assertEquals(Set.of(bc400), ids(prB));
+        UUID prBId = prB.getId();
+
+        complete(payments, prA.getId(), c.getId());
+        for (UUID id : List.of(ab, ac, bc100)) assertPaid(id);
+        assertFalse(paid(bc400));
+        assertTrue(transactions.findByRelatedPaymentRequestId(prBId).isEmpty(), "Bill khớp đúng: không cần giao dịch tạm");
+        assertDerivedBalances(a, b, c);
+
+        complete(payments, prBId, c.getId());
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
+    @ParameterizedTest(name = "A pays first={0}")
+    @CsvSource({"true", "false"})
+    void debtTransferredFromTwoPeopleCreatesOneInterimPerPerson(boolean aPaysFirst) {
+        services();
+        User a = user("A", -150000L), b1 = user("B1", -100000L), b2 = user("B2", -150000L), c = user("C", 400000L);
+        Group group = Group.builder().name("multi").createdBy(c).build();
+        em.persist(group);
+        invoice(group, b1, a, 100000L);
+        invoice(group, b2, a, 50000L);
+        invoice(group, c, b1, 200000L);
+        invoice(group, c, b2, 200000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(3, pending.size());
+        PaymentRequest prA = request(pending, a.getId(), c.getId());
+        PaymentRequest prB1 = request(pending, b1.getId(), c.getId());
+        PaymentRequest prB2 = request(pending, b2.getId(), c.getId());
+        assertEquals(150000L, prA.getAmount());
+        assertEquals(100000L, prB1.getAmount());
+        assertEquals(150000L, prB2.getAmount());
+        String formula = payments.parseBreakdownJson(prA.getBreakdownJson()).getFormula();
+        assertTrue(formula.contains("B1") && formula.contains("B2"), formula);
+        UUID prAId = prA.getId(), prB1Id = prB1.getId(), prB2Id = prB2.getId();
+
+        if (aPaysFirst) {
+            complete(payments, prAId, c.getId());
+            List<Transaction> forB1 = transactions.findByRelatedPaymentRequestId(prB1Id);
+            List<Transaction> forB2 = transactions.findByRelatedPaymentRequestId(prB2Id);
+            assertEquals(1, forB1.size());
+            assertEquals(1, forB2.size());
+            assertEquals(b1.getId(), forB1.get(0).getPayer().getId());
+            assertEquals(100000L, forB1.get(0).getTotalAmount());
+            assertEquals(b2.getId(), forB2.get(0).getPayer().getId());
+            assertEquals(50000L, forB2.get(0).getTotalAmount());
+        } else {
+            complete(payments, prB1Id, c.getId());
+            complete(payments, prB2Id, c.getId());
+            assertEquals(2, transactions.findByRelatedPaymentRequestId(prAId).size());
+        }
+        assertDerivedBalances(a, b1, b2, c);
+
+        if (aPaysFirst) {
+            complete(payments, prB1Id, c.getId());
+            assertDerivedBalances(a, b1, b2, c);
+            complete(payments, prB2Id, c.getId());
+        } else {
+            complete(payments, prAId, c.getId());
+        }
+        assertSettled(group.getId(), List.of(a.getId(), b1.getId(), b2.getId(), c.getId()));
+    }
+
+    @ParameterizedTest(name = "D pays first={0}")
+    @CsvSource({"true", "false"})
+    void interimPlanFollowsEdgeThatIsTransferredAgain(boolean dPaysFirst) {
+        services();
+        User a = user("A", 0L), b = user("B", -300000L), c = user("C", 500000L), d = user("D", -200000L);
+        Group group = Group.builder().name("chain").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 200000L);
+        UUID bc = invoice(group, c, b, 500000L);
+        UUID da = invoice(group, a, d, 200000L);
+        reload();
+
+        // A→C (sinh từ A–B) bị chuyển tiếp hết sang D→C: không còn yêu cầu A→C.
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(2, pending.size());
+        PaymentRequest prD = request(pending, d.getId(), c.getId());
+        PaymentRequest prB = request(pending, b.getId(), c.getId());
+        assertEquals(200000L, prD.getAmount());
+        assertEquals(300000L, prB.getAmount());
+        UUID prDId = prD.getId(), prBId = prB.getId();
+
+        if (dPaysFirst) complete(payments, prDId, c.getId());
+        else complete(payments, prBId, c.getId());
+        assertEquals(1, transactions.findByRelatedPaymentRequestId(dPaysFirst ? prBId : prDId).size(),
+                "Kế hoạch giao dịch tạm phải đi theo yêu cầu D→C");
+        assertDerivedBalances(a, b, c, d);
+
+        if (dPaysFirst) complete(payments, prBId, c.getId());
+        else complete(payments, prDId, c.getId());
+        for (UUID id : List.of(ab, bc, da)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId(), d.getId()));
+    }
+
+    /**
+     * Nhóm ngẫu nhiên 3–7 người, bill và thứ tự thanh toán ngẫu nhiên. Sau mỗi lần thanh toán:
+     * số dư suy ra từ bill khớp số dư thực. Cuối cùng: mọi bill PAID, số dư về 0, kỳ sau không sinh nợ.
+     */
+    @ParameterizedTest(name = "seed={0}")
+    @org.junit.jupiter.params.provider.MethodSource("seeds")
+    void randomGroupsStayConsistent(long seed) {
+        services();
+        java.util.Random rnd = new java.util.Random(seed);
+        int n = 3 + rnd.nextInt(5);
+        int bills = 3 + rnd.nextInt(14);
+        long[][] owes = new long[n][n]; // owes[d][c]
+        int[][] plan = new int[bills][3];
+        for (int i = 0; i < bills; i++) {
+            int payer = rnd.nextInt(n), debtor = rnd.nextInt(n - 1);
+            if (debtor >= payer) debtor++;
+            long amount = 1000L * (1 + rnd.nextInt(rnd.nextBoolean() ? 10 : 300));
+            plan[i] = new int[]{payer, debtor, (int) amount};
+            owes[debtor][payer] += amount;
+        }
+        User[] people = new User[n];
+        for (int i = 0; i < n; i++) {
+            long bal = 0;
+            for (int j = 0; j < n; j++) bal += owes[j][i] - owes[i][j];
+            people[i] = user("S" + seed + "U" + i, bal);
+        }
+        Group group = Group.builder().name("rnd-" + seed).createdBy(people[0]).build();
+        em.persist(group);
+        for (int[] b : plan) invoice(group, people[b[0]], people[b[1]], b[2]);
+        reload();
+        List<UUID> userIds = java.util.Arrays.stream(people).map(User::getId).toList();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        // Không có chuyển khoản hai chiều, và tổng yêu cầu của mỗi người bằng số dư ròng.
+        Set<String> directions = pending.stream()
+                .map(p -> p.getDebtor().getId() + ">" + p.getCreditor().getId()).collect(Collectors.toSet());
+        for (PaymentRequest p : pending) {
+            assertFalse(directions.contains(p.getCreditor().getId() + ">" + p.getDebtor().getId()),
+                    "TWO_WAY seed=" + seed);
+        }
+        for (UUID id : userIds) {
+            long net = pending.stream().mapToLong(p -> (p.getCreditor().getId().equals(id) ? p.getAmount() : 0)
+                    - (p.getDebtor().getId().equals(id) ? p.getAmount() : 0)).sum();
+            assertEquals(users.findById(id).orElseThrow().getBalance(), net, "PR_SUM seed=" + seed);
+        }
+        assertDerivedBalancesById(userIds, seed, "AFTER_SETTLE");
+
+        List<UUID[]> order = new java.util.ArrayList<>(pending.stream()
+                .map(p -> new UUID[]{p.getId(), p.getCreditor().getId()}).toList());
+        java.util.Collections.shuffle(order, rnd);
+        for (UUID[] step : order) {
+            complete(payments, step[0], step[1]);
+            try {
+                assertDerivedBalancesById(userIds, seed, "DURING_PAYMENTS");
+            } catch (AssertionError e) {
+                if (duringFailure == null) duringFailure = e;
+            }
+        }
+        assertTrue(shares.findByTransactionGroupIdAndIsPaidFalse(group.getId()).isEmpty(), "FINAL_UNPAID seed=" + seed);
+        for (UUID id : userIds) assertEquals(0L, users.findById(id).orElseThrow().getBalance(), "FINAL_BALANCE seed=" + seed);
+        assertTrue(settle(group.getId(), LocalDateTime.now().plusMonths(1)).isEmpty(), "FINAL_REBILL seed=" + seed);
+        if (duringFailure != null) throw duringFailure;
+    }
+
+    private AssertionError duringFailure;
+
+    static java.util.stream.LongStream seeds() {
+        return java.util.stream.LongStream.rangeClosed(1, 300);
+    }
+
+    private void assertDerivedBalancesById(List<UUID> ids, long seed, String stage) {
+        java.util.Map<UUID, Long> derived = new java.util.HashMap<>();
+        for (TransactionSharingMember s : shares.findOutstandingForUsers(ids)) {
+            derived.merge(s.getUser().getId(), -s.getShareAmount(), Long::sum);
+            derived.merge(s.getTransaction().getPayer().getId(), s.getShareAmount(), Long::sum);
+        }
+        for (UUID id : ids) {
+            assertEquals(users.findById(id).orElseThrow().getBalance(), derived.getOrDefault(id, 0L),
+                    stage + " seed=" + seed);
+        }
+    }
+
+    private Set<UUID> ids(PaymentRequest pr) {
+        return pr.getSharingMembers().stream().map(TransactionSharingMember::getId).collect(Collectors.toSet());
+    }
+
+    /** Số dư suy ra từ các bill UNPAID (kể cả giao dịch tạm) phải khớp số dư lưu trong DB. */
+    private void assertDerivedBalances(User... people) {
+        Set<UUID> ids = java.util.Arrays.stream(people).map(User::getId).collect(Collectors.toSet());
+        java.util.Map<UUID, Long> derived = new java.util.HashMap<>();
+        for (TransactionSharingMember s : shares.findOutstandingForUsers(ids)) {
+            derived.merge(s.getUser().getId(), -s.getShareAmount(), Long::sum);
+            derived.merge(s.getTransaction().getPayer().getId(), s.getShareAmount(), Long::sum);
+        }
+        for (UUID id : ids) {
+            assertEquals(users.findById(id).orElseThrow().getBalance(), derived.getOrDefault(id, 0L),
+                    "Số dư suy ra từ bill lệch với số dư thực của " + users.findById(id).orElseThrow().getFullName());
+        }
+    }
+
+    @org.junit.jupiter.api.Test
+    void threePersonCycleIsCancelledWithoutTwoWayTransfers() {
+        services();
+        User a = user("A", -70000L), b = user("B", 0L), c = user("C", 70000L);
+        Group group = Group.builder().name("cycle").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 100000L);
+        UUID bc = invoice(group, c, b, 100000L);
+        UUID ca = invoice(group, a, c, 30000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        assertEquals(1, pending.size(), "Chỉ được còn một lượt A→C, không có C→A");
+        PaymentRequest prA = request(pending, a.getId(), c.getId());
+        assertEquals(70000L, prA.getAmount());
+
+        complete(payments, prA.getId(), c.getId());
+        for (UUID id : List.of(ab, bc, ca)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
+    @org.junit.jupiter.api.Test
+    void perfectCycleNeedsNoTransfer() {
+        services();
+        User a = user("A", 0L), b = user("B", 0L), c = user("C", 0L);
+        Group group = Group.builder().name("perfect-cycle").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 50000L);
+        UUID bc = invoice(group, c, b, 50000L);
+        UUID ca = invoice(group, a, c, 50000L);
+        reload();
+
+        assertTrue(settle(group.getId(), LocalDateTime.now()).isEmpty());
+        for (UUID id : List.of(ab, bc, ca)) assertPaid(id);
+        assertSettled(group.getId(), List.of(a.getId(), b.getId(), c.getId()));
+    }
+
     private void complete(PaymentRequestService service, UUID id, UUID creditorId) {
         PaymentRequest pr = requests.findById(id).orElseThrow();
         pr.setStatus(PaymentRequestStatus.WAITING_APPROVE);

@@ -121,11 +121,11 @@ export default function Navbar({ onOpenCreateTransaction, onOpenCreateGroup, onO
                           </Link>
                         ) : (
                           <Link
-                            to="/admin/outbox"
+                            to="/admin/reconciliation"
                             className="flex items-center gap-2 px-3 py-2 text-xs font-semibold text-purple-700 hover:bg-purple-50 rounded-lg transition-colors"
                           >
                             <ShieldCheck className="w-4 h-4 text-purple-600" />
-                            <span>Trang quản trị (Outbox)</span>
+                            <span>Trang quản trị</span>
                           </Link>
                         )}
                       </div>

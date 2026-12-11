@@ -1,9 +1,38 @@
 @import "tailwindcss";
 
+/*
+ * Bảng màu: khối tối #111317, bề mặt tối #1E222A, xanh chanh #D4FF00 (chỉ dùng trên nền tối),
+ * san hô #FF6B6B (nợ trên nền tối), #D63B3B (nợ trên nền trắng), tím #7C3AED (tiền vào trên nền trắng).
+ * Thang "indigo" cũ được ánh xạ sang tông mực để các trang chưa làm lại vẫn đồng bộ màu.
+ */
+@theme {
+  --color-ink: #111317;
+  --color-ink-2: #1e222a;
+  --color-lime: #d4ff00;
+  --color-coral: #ff6b6b;
+  --color-debt: #d63b3b;
+  --color-incoming: #7c3aed;
+  --color-canvas: #f4f5f7;
+  --color-line: #eef0f3;
+  --color-muted: #646873;
+
+  --color-indigo-50: #f0f1f4;
+  --color-indigo-100: #e2e4e9;
+  --color-indigo-200: #d7dae0;
+  --color-indigo-300: #a9aeb8;
+  --color-indigo-400: #7d828d;
+  --color-indigo-500: #2a2f38;
+  --color-indigo-600: #111317;
+  --color-indigo-700: #000000;
+  --color-indigo-800: #000000;
+  --color-indigo-900: #000000;
+  --color-indigo-950: #000000;
+}
+
 body {
   margin: 0;
-  background-color: #f8fafc;
-  color: #0f172a;
+  background-color: #f4f5f7;
+  color: #111317;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -20,3 +49,15 @@ a,
   touch-action: manipulation;
 }
 
+/* Số tiền: chữ số đều nhau và không bao giờ xuống dòng giữa số và "đ". */
+.num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  scrollbar-width: none;
+}

@@ -26,16 +26,39 @@ public class PaymentRequestBreakdownResponse {
     private Long directDebtAmount;        // Nợ trực tiếp với chủ nợ (VD: 100.000)
     private Long transferredDebtAmount;   // Nhận nợ thay thành viên khác (+10.000)
     private Long offsetCreditAmount;      // Được giảm nợ do thành viên khác trả thay (-10.000)
+    private Long cycleOffsetAmount;       // Được giảm nợ do triệt tiêu nợ vòng 3 người
     private String nettingDetailNote;     // Diễn giải chi tiết cấn trừ
-    private UUID linkedPaymentRequestId;  // ID của PaymentRequest đối ứng
-    private UUID transferredDebtorId;     // ID thành viên liên đới trong cấn trừ
-    private String transferredDebtorName; // Tên thành viên liên đới
+    private String transferredDebtorName; // Tên thành viên liên đới (nhiều người cách nhau dấu phẩy)
+
+    // Không còn được ghi: chỉ giữ để đọc breakdown_json của các yêu cầu cũ
+    // (ObjectMapper báo lỗi với key lạ). Giao dịch tạm giờ dùng interimPlans.
+    @Deprecated
+    private UUID linkedPaymentRequestId;
+    @Deprecated
+    private UUID transferredDebtorId;
+    @Deprecated
     @Builder.Default
-    private List<UUID> transferredShareIds = new ArrayList<>(); // Danh sách shareId chuyển giao
+    private List<UUID> transferredShareIds = new ArrayList<>();
+
+    // Giao dịch tạm cần tạo khi yêu cầu này hoàn tất mà yêu cầu đối ứng chưa hoàn tất
+    @Builder.Default
+    private List<InterimPlan> interimPlans = new ArrayList<>();
 
     @Builder.Default
     private List<PaymentRequestItemResponse> debtItems = new ArrayList<>();   // Các hóa đơn nợ gốc
 
     @Builder.Default
     private List<PaymentRequestItemResponse> nettedItems = new ArrayList<>(); // Các hóa đơn cấn trừ từ chủ nợ
+
+    /** Giao dịch tạm "debtor nợ payer amount", tự xóa khi yêu cầu đối ứng hoàn tất. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class InterimPlan {
+        private UUID counterpartPaymentRequestId;
+        private Long amount;
+        private UUID payerId;
+        private UUID debtorId;
+        private String title;
+    }
 }

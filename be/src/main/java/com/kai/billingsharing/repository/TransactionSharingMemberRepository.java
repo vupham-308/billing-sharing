@@ -29,6 +29,9 @@ public interface TransactionSharingMemberRepository extends JpaRepository<Transa
             "JOIN FETCH s.transaction t JOIN FETCH t.group JOIN FETCH t.payer " +
             "WHERE t.createdAt >= :start AND t.createdAt < :end AND u.isActive = true " +
             "AND u.id <> t.payer.id " +
+            // Giao dịch điều chỉnh tạm của cấn trừ không phải hóa đơn mới. Chúng vẫn được
+            // tính trong findOutstandingForUsers vì giữ cho tổng nợ suy ra từ bill khớp thực tế.
+            "AND (t.isAdjustment = false OR t.isAdjustment IS NULL) " +
             "ORDER BY t.createdAt, t.id")
     List<TransactionSharingMember> findNewInvoiceShares(
             @Param("start") LocalDateTime start, @Param("end") LocalDateTime end);
@@ -38,4 +41,10 @@ public interface TransactionSharingMemberRepository extends JpaRepository<Transa
             "WHERE s.isPaid = false AND s.user.id <> t.payer.id " +
             "AND (s.user.id IN :userIds OR t.payer.id IN :userIds)")
     List<TransactionSharingMember> findOutstandingForUsers(@Param("userIds") Collection<UUID> userIds);
+
+    /** Mọi phần chia chưa trả (trừ phần của chính người ứng tiền), kèm giao dịch, nhóm, người trả. */
+    @Query("SELECT s FROM TransactionSharingMember s JOIN FETCH s.transaction t " +
+            "JOIN FETCH s.user JOIN FETCH t.payer JOIN FETCH t.group " +
+            "WHERE (s.isPaid = false OR s.isPaid IS NULL) AND s.user.id <> t.payer.id")
+    List<TransactionSharingMember> findAllOutstanding();
 }

@@ -21,11 +21,18 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class AdminTransactionService {
+    private static final Set<PaymentRequestStatus> ACTIVE =
+            EnumSet.of(PaymentRequestStatus.PENDING, PaymentRequestStatus.WAITING_APPROVE);
+
     private final TransactionRepository transactions;
     private final TransactionSharingMemberRepository shares;
     private final PaymentRequestRepository requests;
     private final GroupMemberRepository members;
     private final UserRepository users;
+    private final AdminAuditService audit;
+
+    /** Một yêu cầu thanh toán chứa phần chia. */
+    public record ShareLink(UUID paymentRequestId, PaymentRequestStatus status) {}
 
     @Transactional
     public void update(UUID id, AdminTransactionUpdateRequest request) {
@@ -48,6 +55,10 @@ public class AdminTransactionService {
         if (amountsChanged || statusChanged) requireFinished(linked);
         if (amountsChanged && (!linked.isEmpty() || Boolean.TRUE.equals(tx.getIsAdjustment())))
             throw new AppException("Không thể đổi số tiền hóa đơn đã có lịch sử thanh toán hoặc điều chỉnh cấn trừ", HttpStatus.CONFLICT);
+        // Đổi tiền hoặc trạng thái thanh toán ảnh hưởng số dư: bắt buộc có lý do để ghi nhật ký.
+        String reason = (amountsChanged || statusChanged) ? AdminAuditService.requireReason(request.reason())
+                : (request.reason() == null || request.reason().isBlank() ? null : request.reason().trim());
+        Map<String, Object> before = snapshot(tx, current);
         LocalDateTime now = LocalDateTime.now();
         for (var s : current) {
             var next = incoming.get(s.getId());
@@ -60,15 +71,19 @@ public class AdminTransactionService {
         tx.setTotalAmount(request.totalAmount());
         shares.flush();
         recalculateBalances(affectedUsers(tx, current));
+        audit.record("TRANSACTION_UPDATE", "TRANSACTION", tx.getId(), reason,
+                Map.of("before", before, "after", snapshot(tx, current)));
     }
 
     @Transactional
-    public void delete(UUID id, boolean adjustBalances) {
+    public void delete(UUID id, boolean adjustBalances, String reason) {
+        String why = AdminAuditService.requireReason(reason);
         Transaction tx = find(id);
         var current = shares.findByTransactionId(id);
         var linked = links(tx);
         requireFinished(linked);
         Set<UUID> affected = affectedUsers(tx, current);
+        Map<String, Object> before = snapshot(tx, current);
         // Keep completed payment records and their immutable statement breakdowns.
         for (var pr : linked) {
             if (pr.getGroup() == null) pr.setGroup(tx.getGroup());
@@ -82,6 +97,8 @@ public class AdminTransactionService {
         transactions.delete(tx);
         transactions.flush();
         if (adjustBalances) recalculateBalances(affected);
+        audit.record("TRANSACTION_DELETE", "TRANSACTION", id, why,
+                Map.of("deleted", before, "adjustBalances", adjustBalances));
     }
 
     private Transaction find(UUID id) {
@@ -96,7 +113,7 @@ public class AdminTransactionService {
     }
 
     private void requireFinished(List<PaymentRequest> linked) {
-        if (linked.stream().anyMatch(pr -> pr.getStatus() != PaymentRequestStatus.COMPLETED))
+        if (linked.stream().anyMatch(pr -> ACTIVE.contains(pr.getStatus())))
             throw new AppException("Hóa đơn đang thuộc yêu cầu thanh toán chưa hoàn tất; chưa thể đổi số tiền, trạng thái hoặc xóa", HttpStatus.CONFLICT);
     }
 
@@ -106,38 +123,121 @@ public class AdminTransactionService {
         return ids;
     }
 
-    private void recalculateBalances(Set<UUID> affected) {
+    private Map<String, Object> snapshot(Transaction tx, List<TransactionSharingMember> current) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("title", tx.getTitle());
+        m.put("totalAmount", tx.getTotalAmount());
+        m.put("groupName", tx.getGroup() != null ? tx.getGroup().getName() : null);
+        m.put("payerName", tx.getPayer() != null ? tx.getPayer().getFullName() : null);
+        m.put("isAdjustment", Boolean.TRUE.equals(tx.getIsAdjustment()));
+        m.put("shares", current.stream().map(s -> {
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("id", s.getId());
+            item.put("user", s.getUser().getFullName());
+            item.put("amount", s.getShareAmount());
+            item.put("isPaid", Boolean.TRUE.equals(s.getIsPaid()));
+            return item;
+        }).toList());
+        return m;
+    }
+
+    /**
+     * Số dư suy ra từ các phần chia UNPAID (mọi nhóm, kể cả giao dịch tạm cấn trừ).
+     * Trả về [tổng theo user, theo nhóm → user].
+     */
+    public DerivedBalances deriveBalances(Collection<UUID> userIds) {
         Map<UUID, Long> total = new HashMap<>();
         Map<UUID, Map<UUID, Long>> byGroup = new HashMap<>();
-        // Read persisted UNPAID shares across every group, including temporary
-        // netting adjustments. Payer's own shares are excluded by the query.
-        for (var share : shares.findOutstandingForUsers(affected)) {
-            UUID debtorId = share.getUser().getId();
-            UUID payerId = share.getTransaction().getPayer().getId();
-            UUID groupId = share.getTransaction().getGroup().getId();
-            var group = byGroup.computeIfAbsent(groupId, key -> new HashMap<>());
-            if (affected.contains(debtorId)) {
-                total.merge(debtorId, -share.getShareAmount(), Math::addExact);
-                group.merge(debtorId, -share.getShareAmount(), Math::addExact);
-            }
-            if (affected.contains(payerId)) {
-                total.merge(payerId, share.getShareAmount(), Math::addExact);
-                group.merge(payerId, share.getShareAmount(), Math::addExact);
+        Set<UUID> affected = new HashSet<>(userIds);
+        if (affected.isEmpty()) return new DerivedBalances(total, byGroup);
+        for (var chunk : chunks(affected)) {
+            for (var share : shares.findOutstandingForUsers(chunk)) {
+                UUID debtorId = share.getUser().getId();
+                UUID payerId = share.getTransaction().getPayer().getId();
+                UUID groupId = share.getTransaction().getGroup().getId();
+                var group = byGroup.computeIfAbsent(groupId, key -> new HashMap<>());
+                // Một share có thể xuất hiện ở hai chunk (debtor ở chunk này, payer ở chunk khác):
+                // chỉ cộng phía thuộc chunk hiện tại.
+                if (chunk.contains(debtorId)) {
+                    total.merge(debtorId, -share.getShareAmount(), Math::addExact);
+                    group.merge(debtorId, -share.getShareAmount(), Math::addExact);
+                }
+                if (chunk.contains(payerId)) {
+                    total.merge(payerId, share.getShareAmount(), Math::addExact);
+                    group.merge(payerId, share.getShareAmount(), Math::addExact);
+                }
             }
         }
+        return new DerivedBalances(total, byGroup);
+    }
+
+    public record DerivedBalances(Map<UUID, Long> total, Map<UUID, Map<UUID, Long>> byGroup) {
+        public long user(UUID userId) { return total.getOrDefault(userId, 0L); }
+        public long member(UUID groupId, UUID userId) {
+            return byGroup.getOrDefault(groupId, Map.of()).getOrDefault(userId, 0L);
+        }
+    }
+
+    /** Ghi đè số dư lưu (User và GroupMember) bằng số dư suy ra từ bill UNPAID. */
+    public void recalculateBalances(Set<UUID> affected) {
+        DerivedBalances derived = deriveBalances(affected);
         for (var user : users.findAllById(affected)) {
-            user.setBalance(total.getOrDefault(user.getId(), 0L));
+            user.setBalance(derived.user(user.getId()));
             for (var member : members.findByUserId(user.getId())) {
-                member.setBalance(byGroup.getOrDefault(member.getGroup().getId(), Map.of())
-                        .getOrDefault(user.getId(), 0L));
+                member.setBalance(derived.member(member.getGroup().getId(), user.getId()));
             }
         }
+    }
+
+    /** Các yêu cầu thanh toán chứa từng phần chia. */
+    public Map<UUID, List<ShareLink>> linksForShares(Collection<UUID> shareIds) {
+        Map<UUID, List<ShareLink>> result = new HashMap<>();
+        if (shareIds.isEmpty()) return result;
+        for (var chunk : chunks(new HashSet<>(shareIds))) {
+            List<Object[]> rows = new ArrayList<>(requests.findLinksBySharesInCollection(chunk));
+            rows.addAll(requests.findLinksByPrimaryShare(chunk));
+            for (Object[] row : rows) {
+                UUID shareId = (UUID) row[0];
+                ShareLink link = new ShareLink((UUID) row[1], (PaymentRequestStatus) row[2]);
+                var list = result.computeIfAbsent(shareId, k -> new ArrayList<>());
+                if (!list.contains(link)) list.add(link);
+            }
+        }
+        return result;
+    }
+
+    /** Ưu tiên yêu cầu đang chờ, sau đó yêu cầu đã hoàn tất. */
+    public static ShareLink preferredLink(List<ShareLink> links) {
+        if (links == null || links.isEmpty()) return null;
+        return links.stream().filter(l -> ACTIVE.contains(l.status())).findFirst().orElse(links.get(0));
+    }
+
+    /** SQL Server giới hạn 2100 tham số mỗi câu lệnh. */
+    private static List<Set<UUID>> chunks(Set<UUID> ids) {
+        List<Set<UUID>> out = new ArrayList<>();
+        Set<UUID> cur = new HashSet<>();
+        for (UUID id : ids) {
+            cur.add(id);
+            if (cur.size() == 1000) { out.add(cur); cur = new HashSet<>(); }
+        }
+        if (!cur.isEmpty()) out.add(cur);
+        return out;
     }
 
     private void bad(String message) { throw new AppException(message, HttpStatus.BAD_REQUEST); }
 
     @Transactional(readOnly = true)
     public PageResponse<AdminTransactionResponse> list(UUID groupId, String search, Boolean paid, int page, int size) {
+        return list(groupId, search, paid, null, null, page, size);
+    }
+
+    /**
+     * @param kind   null = tất cả, "REAL" = hóa đơn thật, "ADJUSTMENT" = giao dịch điều chỉnh/tạm
+     * @param userId người trả hoặc người có phần chia
+     */
+    @Transactional(readOnly = true)
+    public PageResponse<AdminTransactionResponse> list(UUID groupId, String search, Boolean paid, String kind,
+                                                       UUID userId, int page, int size) {
         Specification<Transaction> filter = (root, query, cb) -> {
             List<Predicate> conditions = new ArrayList<>();
             if (groupId != null) conditions.add(cb.equal(root.get("group").get("id"), groupId));
@@ -155,23 +255,49 @@ public class AdminTransactionService {
                         cb.or(cb.isFalse(share.get("isPaid")), cb.isNull(share.get("isPaid"))));
                 conditions.add(paid ? cb.not(cb.exists(unpaid)) : cb.exists(unpaid));
             }
+            if ("ADJUSTMENT".equalsIgnoreCase(kind)) conditions.add(cb.isTrue(root.get("isAdjustment")));
+            else if ("REAL".equalsIgnoreCase(kind))
+                conditions.add(cb.or(cb.isFalse(root.get("isAdjustment")), cb.isNull(root.get("isAdjustment"))));
+            if (userId != null) {
+                var involved = query.subquery(UUID.class);
+                var share = involved.from(TransactionSharingMember.class);
+                involved.select(share.get("id")).where(cb.equal(share.get("transaction"), root),
+                        cb.equal(share.get("user").get("id"), userId));
+                conditions.add(cb.or(cb.equal(root.get("payer").get("id"), userId), cb.exists(involved)));
+            }
             return cb.and(conditions.toArray(new Predicate[0]));
         };
         var results = transactions.findAll(filter, PageRequest.of(page, size,
                 Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"))));
         if (results.isEmpty()) return PageResponse.of(results, List.of());
-        var byTransaction = shares.findByTransactionIdIn(results.map(Transaction::getId).getContent()).stream()
-                .collect(Collectors.groupingBy(s -> s.getTransaction().getId()));
+        var allShares = shares.findByTransactionIdIn(results.map(Transaction::getId).getContent());
+        var byTransaction = allShares.stream().collect(Collectors.groupingBy(s -> s.getTransaction().getId()));
+        var shareLinks = linksForShares(allShares.stream().map(TransactionSharingMember::getId).toList());
+        Map<UUID, PaymentRequestStatus> relatedStatus = new HashMap<>();
+        results.forEach(t -> {
+            if (t.getRelatedPaymentRequestId() != null)
+                requests.findById(t.getRelatedPaymentRequestId())
+                        .ifPresent(pr -> relatedStatus.put(pr.getId(), pr.getStatus()));
+        });
         var content = results.stream().map(t -> {
             var items = byTransaction.getOrDefault(t.getId(), List.of()).stream()
                     .sorted(Comparator.comparing(s -> s.getUser().getFullName(), Comparator.nullsLast(String::compareTo)))
-                    .map(s -> SharingMemberDetailResponse.builder().id(s.getId()).userId(s.getUser().getId())
-                            .fullName(s.getUser().getFullName()).email(s.getUser().getEmail())
-                            .shareAmount(s.getShareAmount()).isPaid(s.getIsPaid()).paidAt(s.getPaidAt()).build()).toList();
+                    .map(s -> {
+                        ShareLink link = preferredLink(shareLinks.get(s.getId()));
+                        return SharingMemberDetailResponse.builder().id(s.getId()).userId(s.getUser().getId())
+                                .fullName(s.getUser().getFullName()).email(s.getUser().getEmail())
+                                .shareAmount(s.getShareAmount()).isPaid(s.getIsPaid()).paidAt(s.getPaidAt())
+                                .paymentRequestId(link != null ? link.paymentRequestId() : null)
+                                .paymentRequestStatus(link != null ? link.status().name() : null)
+                                .build();
+                    }).toList();
+            UUID related = t.getRelatedPaymentRequestId();
+            PaymentRequestStatus status = related != null ? relatedStatus.get(related) : null;
             return new AdminTransactionResponse(t.getId(), t.getTitle(), t.getTotalAmount(),
                     t.getGroup().getId(), t.getGroup().getName(), t.getPayer().getId(), t.getPayer().getFullName(),
                     items.stream().allMatch(s -> Boolean.TRUE.equals(s.getIsPaid())),
-                    Boolean.TRUE.equals(t.getIsAdjustment()), t.getAdjustmentType(), t.getCreatedAt(), items);
+                    Boolean.TRUE.equals(t.getIsAdjustment()), t.getAdjustmentType(), t.getCreatedAt(), items,
+                    related, related == null ? null : (status != null ? status.name() : "MISSING"));
         }).toList();
         return PageResponse.of(results, content);
     }

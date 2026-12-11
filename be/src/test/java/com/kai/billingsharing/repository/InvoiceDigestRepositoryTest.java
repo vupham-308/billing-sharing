@@ -93,6 +93,24 @@ class InvoiceDigestRepositoryTest {
     }
 
     @Test
+    void nettingAdjustmentIsNotNewInvoiceButStillCountsAsOutstanding() {
+        User member = user("member", true);
+        User other = user("other", true);
+        Group group = Group.builder().name("group").createdBy(other).build();
+        em.persist(group);
+        LocalDate day = LocalDate.of(2026, 9, 21);
+        UUID adjustment = invoice(group, other, member, day.atTime(12, 0), false);
+        em.createNativeQuery("UPDATE transactions SET is_adjustment = TRUE WHERE id = "
+                        + "(SELECT transaction_id FROM transaction_sharing_members WHERE id = :id)")
+                .setParameter("id", adjustment).executeUpdate();
+        em.clear();
+
+        assertTrue(shares.findNewInvoiceShares(day.atStartOfDay(), day.plusDays(1).atStartOfDay()).isEmpty());
+        assertEquals(Set.of(adjustment), new HashSet<>(shares.findOutstandingForUsers(Set.of(member.getId()))
+                .stream().map(TransactionSharingMember::getId).toList()));
+    }
+
+    @Test
     void databaseRejectsDuplicateRecipientAndDayClaim() {
         UUID userId = UUID.randomUUID();
         emailOutboxRepository.saveAndFlush(outbox(userId));

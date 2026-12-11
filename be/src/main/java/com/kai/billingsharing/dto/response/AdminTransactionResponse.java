@@ -8,4 +8,5 @@ public record AdminTransactionResponse(
         UUID id, String title, Long totalAmount, UUID groupId, String groupName,
         UUID payerId, String payerName, boolean isPaid, boolean isAdjustment,
         String adjustmentType, LocalDateTime createdAt,
-        List<SharingMemberDetailResponse> sharingMembers) {}
+        List<SharingMemberDetailResponse> sharingMembers,
+        UUID relatedPaymentRequestId, String relatedPaymentRequestStatus) {}

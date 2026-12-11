@@ -20,7 +20,6 @@ import {
 import { statementApi, groupApi, paymentRequestApi } from "../services/api";
 import { formatVND } from "../utils/formatters";
 import { useAuth } from "../context/AuthContext";
-import Navbar from "../components/Navbar";
 
 export const formatPeriodTitle = (startDate, endDate) => {
   if (!startDate || !endDate) return null;
@@ -144,9 +143,8 @@ export default function GroupStatementDetail() {
   const totalPeriodExpense = transactions.reduce((sum, tx) => sum + (tx.totalAmount || 0), 0);
 
   return (
-    <div className="min-h-screen bg-slate-50 pb-16">
-      <Navbar />
-      <div className="max-w-6xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
+    <div>
+      <div className="max-w-[1200px] mx-auto px-4 pt-5 lg:px-10 lg:pt-9 space-y-6">
         {/* Navigation Breadcrumb & Group Switcher */}
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <Link
@@ -154,7 +152,7 @@ export default function GroupStatementDetail() {
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-indigo-600 transition-colors"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Quay lại trang chủ</span>
+            <span>Tổng quan</span>
           </Link>
 
           {allGroups.length > 0 && (

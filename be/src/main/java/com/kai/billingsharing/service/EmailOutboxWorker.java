@@ -366,7 +366,8 @@ public class EmailOutboxWorker {
                 || type == EmailType.PASSWORD_CHANGED
                 || type == EmailType.PAYMENT_CONFIRMED
                 || type == EmailType.PAYMENT_APPROVED
-                || type == EmailType.PAYMENT_REJECTED;
+                || type == EmailType.PAYMENT_REJECTED
+                || type == EmailType.PAYMENT_CANCELLED;
     }
 
     private boolean isReadTimeout(Throwable e) {

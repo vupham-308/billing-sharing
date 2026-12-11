@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@Import({AdminTransactionController.class, AdminTransactionService.class,
+@Import({AdminTransactionController.class, AdminTransactionService.class, com.kai.billingsharing.service.AdminAuditService.class,
         AdminTransactionControllerTest.MethodSecurity.class})
 class AdminTransactionControllerTest {
     @TestConfiguration
@@ -40,10 +40,10 @@ class AdminTransactionControllerTest {
     @Test
     @WithMockUser(roles = "USER")
     void membersCannotReadSystemInvoicesOrGroupOptions() {
-        assertThrows(AccessDeniedException.class, () -> controller.list(null, null, null, 0, 20));
+        assertThrows(AccessDeniedException.class, () -> controller.list(null, null, null, null, null, 0, 20));
         assertThrows(AccessDeniedException.class, () -> controller.groups());
         assertThrows(AccessDeniedException.class, () -> controller.update(UUID.randomUUID(), null));
-        assertThrows(AccessDeniedException.class, () -> controller.delete(UUID.randomUUID(), false));
+        assertThrows(AccessDeniedException.class, () -> controller.delete(UUID.randomUUID(), false, "kiểm thử"));
     }
 
     @Test
@@ -52,11 +52,11 @@ class AdminTransactionControllerTest {
         fixture("One", "Dinner", false);
         fixture("Two", "Shopping", true);
         em.flush(); em.clear();
-        var page = controller.list(null, null, null, 0, 1);
+        var page = controller.list(null, null, null, null, null, 0, 1);
         assertEquals(2, page.getTotalElements());
         assertEquals(2, page.getTotalPages());
         assertEquals(1, page.getContent().size());
-        var next = controller.list(null, null, null, 1, 1);
+        var next = controller.list(null, null, null, null, null, 1, 1);
         assertNotEquals(page.getContent().get(0).id(), next.getContent().get(0).id());
         assertEquals(2, controller.groups().size());
     }
@@ -67,24 +67,24 @@ class AdminTransactionControllerTest {
         UUID first = fixture("One", "Dinner", false);
         fixture("Two", "Shopping", true);
         em.flush(); em.clear();
-        var unpaid = controller.list(null, null, false, 0, 20);
+        var unpaid = controller.list(null, null, false, null, null, 0, 20);
         assertEquals(1, unpaid.getTotalElements());
         assertFalse(unpaid.getContent().get(0).isPaid());
         assertEquals(2, unpaid.getContent().get(0).sharingMembers().size());
-        assertEquals(1, controller.list(null, null, true, 0, 20).getTotalElements());
-        assertEquals(1, controller.list(first, "dinner", null, 0, 20).getTotalElements());
-        assertEquals(0, controller.list(first, "shopping", null, 0, 20).getTotalElements());
-        assertEquals(1, controller.list(null, "two", null, 0, 20).getTotalElements());
-        assertEquals(0, controller.list(null, "%", null, 0, 20).getTotalElements());
+        assertEquals(1, controller.list(null, null, true, null, null, 0, 20).getTotalElements());
+        assertEquals(1, controller.list(first, "dinner", null, null, null, 0, 20).getTotalElements());
+        assertEquals(0, controller.list(first, "shopping", null, null, null, 0, 20).getTotalElements());
+        assertEquals(1, controller.list(null, "two", null, null, null, 0, 20).getTotalElements());
+        assertEquals(0, controller.list(null, "%", null, null, null, 0, 20).getTotalElements());
     }
 
     @Test
     @WithMockUser(roles = "ADMIN")
     void rejectsInvalidPagination() {
         assertThrows(com.kai.billingsharing.exception.AppException.class,
-                () -> controller.list(null, null, null, -1, 20));
+                () -> controller.list(null, null, null, null, null, -1, 20));
         assertThrows(com.kai.billingsharing.exception.AppException.class,
-                () -> controller.list(null, null, null, 0, 101));
+                () -> controller.list(null, null, null, null, null, 0, 101));
     }
 
     @Test
@@ -92,11 +92,11 @@ class AdminTransactionControllerTest {
     void changingStatusAutomaticallySettlesAndReopensDebt() {
         fixture("One", "Dinner", false);
         em.flush(); em.clear();
-        var row = controller.list(null, null, null, 0, 20).getContent().get(0);
+        var row = controller.list(null, null, null, null, null, 0, 20).getContent().get(0);
         var debtor = row.sharingMembers().stream().filter(s -> !s.getUserId().equals(row.payerId())).findFirst().orElseThrow();
         controller.update(row.id(), update(row, true));
         em.flush(); em.clear();
-        assertTrue(controller.list(null, null, null, 0, 20).getContent().get(0).isPaid());
+        assertTrue(controller.list(null, null, null, null, null, 0, 20).getContent().get(0).isPaid());
         assertEquals(0L, em.find(User.class, debtor.getUserId()).getBalance());
         assertEquals(0L, em.find(User.class, row.payerId()).getBalance());
         assertNotNull(em.find(TransactionSharingMember.class, debtor.getId()).getPaidAt());
@@ -114,14 +114,14 @@ class AdminTransactionControllerTest {
     void editingAmountsUpdatesOutstandingBalancesAndDeletionRemovesDebt() {
         fixture("One", "Dinner", false);
         em.flush(); em.clear();
-        var row = controller.list(null, null, null, 0, 20).getContent().get(0);
+        var row = controller.list(null, null, null, null, null, 0, 20).getContent().get(0);
         var items = row.sharingMembers().stream().map(s -> new AdminTransactionUpdateRequest.ShareUpdate(
                 s.getId(), s.getUserId().equals(row.payerId()) ? 100L : 200L, s.getIsPaid())).toList();
-        controller.update(row.id(), new AdminTransactionUpdateRequest("Edited", 300L, items));
+        controller.update(row.id(), new AdminTransactionUpdateRequest("Edited", 300L, items, "kiểm thử"));
         em.flush(); em.clear();
         assertEquals(200L, em.find(User.class, row.payerId()).getBalance());
         assertEquals("Edited", em.find(Transaction.class, row.id()).getTitle());
-        controller.delete(row.id(), true);
+        controller.delete(row.id(), true, "kiểm thử");
         em.flush(); em.clear();
         assertNull(em.find(Transaction.class, row.id()));
         assertEquals(0L, em.find(User.class, row.payerId()).getBalance());
@@ -140,7 +140,7 @@ class AdminTransactionControllerTest {
                 .creditor(tx.getPayer()).debtor(items.get(1).getUser()).amount(100L)
                 .status(PaymentRequestStatus.COMPLETED).breakdownJson("{\"formula\":\"historical\"}").build();
         em.persist(payment); em.flush(); em.clear();
-        controller.delete(tx.getId(), false);
+        controller.delete(tx.getId(), false, "kiểm thử");
         em.flush(); em.clear();
         PaymentRequest preserved = em.find(PaymentRequest.class, payment.getId());
         assertEquals(PaymentRequestStatus.COMPLETED, preserved.getStatus());
@@ -162,7 +162,7 @@ class AdminTransactionControllerTest {
         em.persist(PaymentRequest.builder().group(tx.getGroup()).sharingMembers(new java.util.ArrayList<>(List.of(item)))
                 .creditor(tx.getPayer()).debtor(item.getUser()).amount(100L).status(PaymentRequestStatus.PENDING).build());
         em.flush(); em.clear();
-        var row = controller.list(null, null, null, 0, 20).getContent().get(0);
+        var row = controller.list(null, null, null, null, null, 0, 20).getContent().get(0);
         assertThrows(AppException.class, () -> controller.update(row.id(), update(row, true)));
         // Each operation is a separate transaction in production; this test rolls back at the end.
     }
@@ -178,7 +178,7 @@ class AdminTransactionControllerTest {
         em.persist(PaymentRequest.builder().transaction(tx).sharingMember(item)
                 .creditor(tx.getPayer()).debtor(item.getUser()).amount(100L).status(PaymentRequestStatus.WAITING_APPROVE).build());
         em.flush(); em.clear();
-        assertThrows(AppException.class, () -> controller.delete(tx.getId(), true));
+        assertThrows(AppException.class, () -> controller.delete(tx.getId(), true, "kiểm thử"));
         assertNotNull(em.find(Transaction.class, tx.getId()));
     }
 
@@ -187,16 +187,16 @@ class AdminTransactionControllerTest {
     void rejectsForeignSharesAndIncorrectTotals() {
         fixture("One", "Dinner", false);
         em.flush(); em.clear();
-        var row = controller.list(null, null, null, 0, 20).getContent().get(0);
+        var row = controller.list(null, null, null, null, null, 0, 20).getContent().get(0);
         assertThrows(AppException.class, () -> controller.update(row.id(), new AdminTransactionUpdateRequest(
-                "Invalid", 200L, List.of(new AdminTransactionUpdateRequest.ShareUpdate(UUID.randomUUID(), 200L, true)))));
+                "Invalid", 200L, List.of(new AdminTransactionUpdateRequest.ShareUpdate(UUID.randomUUID(), 200L, true)), "kiểm thử")));
         assertEquals("Dinner", em.find(Transaction.class, row.id()).getTitle());
     }
 
     private AdminTransactionUpdateRequest update(com.kai.billingsharing.dto.response.AdminTransactionResponse row, boolean paid) {
         return new AdminTransactionUpdateRequest(row.title(), row.totalAmount(), row.sharingMembers().stream()
                 .map(s -> new AdminTransactionUpdateRequest.ShareUpdate(s.getId(), s.getShareAmount(),
-                        s.getUserId().equals(row.payerId()) || paid)).toList());
+                        s.getUserId().equals(row.payerId()) || paid)).toList(), "kiểm thử");
     }
 
     @ParameterizedTest
@@ -209,12 +209,12 @@ class AdminTransactionControllerTest {
         em.createQuery("update User u set u.balance = 12345").executeUpdate();
         em.createQuery("update GroupMember m set m.balance = 98765").executeUpdate();
         em.flush(); em.clear();
-        var row = controller.list(null, null, null, 0, 20).getContent().get(0);
+        var row = controller.list(null, null, null, null, null, 0, 20).getContent().get(0);
         var debtor = row.sharingMembers().stream().filter(s -> !s.getUserId().equals(row.payerId())).findFirst().orElseThrow();
         var changes = row.sharingMembers().stream().map(s -> new AdminTransactionUpdateRequest.ShareUpdate(
                 s.getId(), s.getUserId().equals(row.payerId()) ? 100L : newAmount,
                 s.getUserId().equals(row.payerId()) || newPaid)).toList();
-        var update = new AdminTransactionUpdateRequest("Changed", 100L + newAmount, changes);
+        var update = new AdminTransactionUpdateRequest("Changed", 100L + newAmount, changes, "kiểm thử");
         controller.update(row.id(), update);
         em.flush(); em.clear();
         // Repeating the same save must not apply the balance delta twice.
@@ -256,11 +256,11 @@ class AdminTransactionControllerTest {
         em.createQuery("update User u set u.balance = 12345").executeUpdate();
         em.createQuery("update GroupMember m set m.balance = 98765").executeUpdate();
         em.clear();
-        var row = controller.list(firstGroupId, "Dinner", null, 0, 20).getContent().get(0);
+        var row = controller.list(firstGroupId, "Dinner", null, null, null, 0, 20).getContent().get(0);
         var items = row.sharingMembers().stream().map(s -> new AdminTransactionUpdateRequest.ShareUpdate(
                 s.getId(), s.getUserId().equals(row.payerId()) ? 100L : 150L,
                 s.getUserId().equals(row.payerId()) || newPaid)).toList();
-        controller.update(row.id(), new AdminTransactionUpdateRequest("Dinner", 250L, items));
+        controller.update(row.id(), new AdminTransactionUpdateRequest("Dinner", 250L, items, "kiểm thử"));
         em.flush(); em.clear();
         assertEquals(debtorTotal, em.find(User.class, debtor.getId()).getBalance());
         assertEquals(-debtorTotal, em.find(User.class, payer.getId()).getBalance());

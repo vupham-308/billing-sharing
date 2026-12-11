@@ -143,7 +143,13 @@ class MultilateralNettingTest {
         PaymentRequestBreakdownResponse brA = realPaymentRequestService.parseBreakdownJson(prA.getBreakdownJson());
         assertNotNull(brA);
         assertEquals(10_000L, brA.getTransferredDebtAmount());
-        assertEquals(userB.getId(), brA.getTransferredDebtorId());
+        assertEquals(userB.getFullName(), brA.getTransferredDebtorName());
+        // Bill B–C 50k không khớp nguyên 10k: kế hoạch giao dịch tạm "C nợ B 10k" khi A trả trước.
+        assertEquals(1, brA.getInterimPlans().size());
+        assertEquals(prB.getId(), brA.getInterimPlans().get(0).getCounterpartPaymentRequestId());
+        assertEquals(10_000L, brA.getInterimPlans().get(0).getAmount());
+        assertEquals(userB.getId(), brA.getInterimPlans().get(0).getPayerId());
+        assertEquals(userC.getId(), brA.getInterimPlans().get(0).getDebtorId());
         assertNull(brA.getNettingDetailNote());
         assertTrue(brA.getFormula().contains("100.000") && brA.getFormula().contains("10.000") && brA.getFormula().contains("110.000"));
 
@@ -153,7 +159,12 @@ class MultilateralNettingTest {
         PaymentRequestBreakdownResponse brB = realPaymentRequestService.parseBreakdownJson(prB.getBreakdownJson());
         assertNotNull(brB);
         assertEquals(10_000L, brB.getOffsetCreditAmount());
-        assertEquals(userA.getId(), brB.getTransferredDebtorId());
+        assertEquals(userA.getFullName(), brB.getTransferredDebtorName());
+        // B trả trước: "B nợ C 10k" chờ A trả C.
+        assertEquals(1, brB.getInterimPlans().size());
+        assertEquals(prA.getId(), brB.getInterimPlans().get(0).getCounterpartPaymentRequestId());
+        assertEquals(userC.getId(), brB.getInterimPlans().get(0).getPayerId());
+        assertEquals(userB.getId(), brB.getInterimPlans().get(0).getDebtorId());
         assertEquals("Đã cấn trừ khoản nợ của " + userA.getFullName() + ": -10.000đ", brB.getNettingDetailNote());
         assertTrue(brB.getFormula().contains("50.000") && brB.getFormula().contains("10.000") && brB.getFormula().contains("40.000"));
 
@@ -180,135 +191,6 @@ class MultilateralNettingTest {
         assertTrue(bKeys.contains("STATEMENT:" + group.getId() + ":" + userA.getId() + ":1"));
         assertTrue(bKeys.contains("STATEMENT:" + group.getId() + ":" + userB.getId() + ":1"));
         assertTrue(bKeys.contains("STATEMENT_CREDIT:" + group.getId() + ":" + userC.getId() + ":1"));
-    }
-
-    @Test
-    @DisplayName("Kịch bản 1: A chuyển cho C trước -> Hóa đơn A nợ B về PAID, tạo giao dịch B->C 10k; sau đó B chuyển -> xóa giao dịch trung gian")
-    void testCase1_APaysFirst_ThenBPays() {
-        UUID shareABId = UUID.randomUUID();
-        TransactionSharingMember shareAB = TransactionSharingMember.builder().id(shareABId).isPaid(false).build();
-        when(sharingMemberRepository.findById(shareABId)).thenReturn(Optional.of(shareAB));
-
-        UUID prBId = UUID.randomUUID();
-        PaymentRequest prB = PaymentRequest.builder()
-                .id(prBId)
-                .debtor(userB)
-                .creditor(userC)
-                .amount(40_000L)
-                .status(PaymentRequestStatus.PENDING)
-                .build();
-        when(paymentRequestRepository.findById(prBId)).thenReturn(Optional.of(prB));
-
-        PaymentRequest prA = PaymentRequest.builder()
-                .id(UUID.randomUUID())
-                .debtor(userA)
-                .creditor(userC)
-                .amount(110_000L)
-                .status(PaymentRequestStatus.WAITING_APPROVE)
-                .group(group)
-                .breakdownJson(String.format("{\"transferredDebtAmount\":10000,\"transferredDebtorId\":\"%s\",\"linkedPaymentRequestId\":\"%s\",\"transferredShareIds\":[\"%s\"]}",
-                        userB.getId(), prBId, shareABId))
-                .build();
-
-        when(paymentRequestRepository.save(any(PaymentRequest.class))).thenAnswer(i -> i.getArgument(0));
-        when(userRepository.findById(userB.getId())).thenReturn(Optional.of(userB));
-
-        Transaction interimTx = Transaction.builder().id(UUID.randomUUID()).title("Interim Tx").relatedPaymentRequestId(prBId).build();
-        when(transactionRepository.save(any(Transaction.class))).thenReturn(interimTx);
-
-        // 1. A chuyển khoản thành công cho C
-        realPaymentRequestService.completePaymentInternal(prA, "MANUAL");
-
-        // Kiểm tra hóa đơn A nợ B đã về PAID
-        assertTrue(shareAB.getIsPaid());
-
-        // Kiểm tra đã tạo giao dịch trung gian Payer B -> Debtor C (10k)
-        ArgumentCaptor<Transaction> txCaptor = ArgumentCaptor.forClass(Transaction.class);
-        verify(transactionRepository).save(txCaptor.capture());
-        Transaction savedInterim = txCaptor.getValue();
-        assertEquals(userB, savedInterim.getPayer());
-        assertEquals(10_000L, savedInterim.getTotalAmount());
-        assertEquals("NETTING_INTERIM_B_TO_C", savedInterim.getAdjustmentType());
-        assertEquals(prBId, savedInterim.getRelatedPaymentRequestId());
-
-        // 2. Sau đó B chuyển khoản thành công cho C (40k)
-        when(transactionRepository.findByRelatedPaymentRequestId(prBId)).thenReturn(List.of(interimTx));
-        realPaymentRequestService.completePaymentInternal(prB, "MANUAL");
-
-        // Kiểm tra giao dịch trung gian đã được tự động xóa
-        verify(sharingMemberRepository).deleteByTransactionId(interimTx.getId());
-        verify(transactionRepository).delete(interimTx);
-    }
-
-    @Test
-    @DisplayName("Kịch bản 2: B chuyển cho C trước -> Hóa đơn A nợ B vẫn UNPAID, tạo giao dịch B->A 10k; sau đó A chuyển -> xóa giao dịch trung gian")
-    void testCase2_BPaysFirst_ThenAPays() {
-        UUID shareABId = UUID.randomUUID();
-        TransactionSharingMember shareAB = TransactionSharingMember.builder().id(shareABId).isPaid(false).build();
-
-        UUID prAId = UUID.randomUUID();
-        PaymentRequest prA = PaymentRequest.builder()
-                .id(prAId)
-                .debtor(userA)
-                .creditor(userC)
-                .amount(110_000L)
-                .status(PaymentRequestStatus.PENDING)
-                .group(group)
-                .breakdownJson(String.format("{\"transferredDebtAmount\":10000,\"transferredDebtorId\":\"%s\",\"transferredShareIds\":[\"%s\"]}",
-                        userB.getId(), shareABId))
-                .build();
-        when(paymentRequestRepository.findById(prAId)).thenReturn(Optional.of(prA));
-
-        PaymentRequest prB = PaymentRequest.builder()
-                .id(UUID.randomUUID())
-                .debtor(userB)
-                .creditor(userC)
-                .amount(40_000L)
-                .status(PaymentRequestStatus.WAITING_APPROVE)
-                .group(group)
-                .breakdownJson(String.format("{\"offsetCreditAmount\":10000,\"transferredDebtorId\":\"%s\",\"linkedPaymentRequestId\":\"%s\"}",
-                        userA.getId(), prAId))
-                .build();
-
-        when(paymentRequestRepository.save(any(PaymentRequest.class))).thenAnswer(i -> i.getArgument(0));
-        when(userRepository.findById(userA.getId())).thenReturn(Optional.of(userA));
-
-        Transaction interimTx = Transaction.builder().id(UUID.randomUUID()).title("Interim Tx").relatedPaymentRequestId(prAId).build();
-        when(transactionRepository.save(any(Transaction.class))).thenReturn(interimTx);
-
-        // 1. B chuyển khoản thành công cho C trước
-        realPaymentRequestService.completePaymentInternal(prB, "MANUAL");
-
-        // Hóa đơn của A vẫn là UNPAID
-        assertFalse(shareAB.getIsPaid());
-
-        // Kiểm tra đã tạo giao dịch trung gian Payer C (Vũ) -> Debtor B (Minh) (10k)
-        ArgumentCaptor<Transaction> txCaptor = ArgumentCaptor.forClass(Transaction.class);
-        verify(transactionRepository).save(txCaptor.capture());
-        Transaction savedInterim = txCaptor.getValue();
-        assertEquals(userC, savedInterim.getPayer());
-        assertEquals(10_000L, savedInterim.getTotalAmount());
-        assertEquals("NETTING_INTERIM_C_TO_B", savedInterim.getAdjustmentType());
-        assertTrue(savedInterim.getTitle().contains(userC.getFullName()));
-        assertTrue(savedInterim.getTitle().contains(userA.getFullName()));
-        assertEquals(prAId, savedInterim.getRelatedPaymentRequestId());
-
-        ArgumentCaptor<TransactionSharingMember> smCaptor = ArgumentCaptor.forClass(TransactionSharingMember.class);
-        verify(sharingMemberRepository).save(smCaptor.capture());
-        assertEquals(userB, smCaptor.getValue().getUser());
-
-        // 2. Sau đó A chuyển khoản thành công cho C (110k)
-        when(sharingMemberRepository.findById(shareABId)).thenReturn(Optional.of(shareAB));
-        when(transactionRepository.findByRelatedPaymentRequestId(prAId)).thenReturn(List.of(interimTx));
-
-        realPaymentRequestService.completePaymentInternal(prA, "MANUAL");
-
-        // Hóa đơn của A chuyển thành PAID
-        assertTrue(shareAB.getIsPaid());
-
-        // Giao dịch trung gian được tự động xóa
-        verify(sharingMemberRepository).deleteByTransactionId(interimTx.getId());
-        verify(transactionRepository).delete(interimTx);
     }
 
     @Test
@@ -347,6 +229,7 @@ class MultilateralNettingTest {
         // A thanh toán trước: A-B và A-C phải được đóng; hệ thống tạo điều chỉnh 100k cho B-C.
         when(paymentRequestRepository.findById(prB.getId())).thenReturn(Optional.of(prB));
         when(userRepository.findById(userB.getId())).thenReturn(Optional.of(userB));
+        when(userRepository.findById(userC.getId())).thenReturn(Optional.of(userC));
         when(groupMemberRepository.findByGroupIdAndUserId(any(), any())).thenReturn(Optional.empty());
         when(transactionRepository.save(any(Transaction.class))).thenAnswer(i -> {
             Transaction tx = i.getArgument(0);
@@ -354,6 +237,11 @@ class MultilateralNettingTest {
             return tx;
         });
         realPaymentRequestService.completePaymentInternal(prA, "MANUAL");
+        ArgumentCaptor<Transaction> interim = ArgumentCaptor.forClass(Transaction.class);
+        verify(transactionRepository).save(interim.capture());
+        assertEquals(userB, interim.getValue().getPayer());
+        assertEquals(100_000L, interim.getValue().getTotalAmount());
+        assertEquals(prB.getId(), interim.getValue().getRelatedPaymentRequestId());
         assertTrue(shareAB.getIsPaid(), "A-B phải PAID sau khi A trả 600");
         assertTrue(shareAC.getIsPaid(), "A-C phải PAID sau khi A trả 600");
         assertEquals(PaymentRequestStatus.COMPLETED, prA.getStatus());

@@ -122,7 +122,38 @@ export const adminTransactionApi = {
   list: (params) => api.get("/admin/transactions", { params }).then((res) => res.data),
   groups: () => api.get("/admin/transactions/groups").then((res) => res.data),
   update: (id, data) => api.put(`/admin/transactions/${id}`, data).then((res) => res.data),
-  delete: (id, adjustBalances) => api.delete(`/admin/transactions/${id}`, { params: { adjustBalances } }).then((res) => res.data),
+  delete: (id, adjustBalances, reason) => api.delete(`/admin/transactions/${id}`, { params: { adjustBalances, reason } }).then((res) => res.data),
+};
+
+export const adminReconciliationApi = {
+  report: () => api.get("/admin/reconciliation").then((res) => res.data),
+  recalculate: (userIds, reason) => api.post("/admin/reconciliation/recalculate-balances", { userIds, reason }).then((res) => res.data),
+  markPaid: (shareIds, reason) => api.post("/admin/reconciliation/shares/mark-paid", { shareIds, reason }).then((res) => res.data),
+  deleteInterim: (transactionId, reason) => api.post(`/admin/reconciliation/interims/${transactionId}/delete`, { reason }).then((res) => res.data),
+};
+
+export const adminPaymentRequestApi = {
+  list: (params) => api.get("/admin/payment-requests", { params }).then((res) => res.data),
+  detail: (id) => api.get(`/admin/payment-requests/${id}`).then((res) => res.data),
+  complete: (id, reason) => api.post(`/admin/payment-requests/${id}/complete`, { reason }).then((res) => res.data),
+  cancel: (id, reason) => api.post(`/admin/payment-requests/${id}/cancel`, { reason }).then((res) => res.data),
+};
+
+export const adminStatementApi = {
+  list: (groupId) => api.get("/admin/statements", { params: { groupId } }).then((res) => res.data),
+  detail: (periodId) => api.get(`/admin/statements/${periodId}`).then((res) => res.data),
+  preview: (groupId) => api.post(`/admin/statements/groups/${groupId}/preview`).then((res) => res.data),
+  settle: (groupId, reason) => api.post(`/admin/statements/groups/${groupId}/settle`, { reason }).then((res) => res.data),
+};
+
+export const adminUserApi = {
+  list: (params) => api.get("/admin/users", { params }).then((res) => res.data),
+  detail: (id) => api.get(`/admin/users/${id}`).then((res) => res.data),
+  setActive: (id, active, reason) => api.post(`/admin/users/${id}/active`, { active, reason }).then((res) => res.data),
+};
+
+export const adminAuditApi = {
+  list: (params) => api.get("/admin/audit-logs", { params }).then((res) => res.data),
 };
 
 export const paymentInfoApi = {
