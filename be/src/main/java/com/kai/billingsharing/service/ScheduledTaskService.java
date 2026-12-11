@@ -63,6 +63,11 @@ public class ScheduledTaskService {
         // Tên những người mà cạnh này nhận nợ thay (transferredDebtAmount) / được trả thay (offsetCreditAmount).
         Set<String> transferredFromNames = new LinkedHashSet<>();
         Set<String> offsetByNames = new LinkedHashSet<>();
+        // Hóa đơn đứng sau từng khoản trả thay, để giải thích dòng tương ứng trên phần giải trình:
+        // offsetSources: người khác nợ debtor và trả thẳng cho creditor (cộng lại = offsetCreditAmount);
+        // transferSources: khoản debtor trả thay người khác (cộng lại = transferredDebtAmount).
+        List<Map<String, Object>> offsetSources = new ArrayList<>();
+        List<Map<String, Object>> transferSources = new ArrayList<>();
         // Bill của cạnh này đã chuyển nguyên vẹn sang yêu cầu trả thay của người khác.
         long movedBillAmount = 0L;
         Set<String> movedBillPayerNames = new LinkedHashSet<>();
@@ -148,6 +153,40 @@ public class ScheduledTaskService {
             from.movedBillPayerNames.add(to.debtor.getFullName());
         }
         return pickedSum;
+    }
+
+    private static Map<String, Object> itemJson(TransactionSharingMember share, boolean netted) {
+        return Map.of(
+                "transactionId", share.getTransaction().getId().toString(),
+                "transactionTitle", share.getTransaction().getTitle(),
+                "amount", share.getShareAmount(),
+                "isNetted", netted
+        );
+    }
+
+    /**
+     * Một khoản trả thay trên phần giải trình: {@code person} nợ {@code counterpart}, lấy {@code amount}
+     * từ khoản đó. {@code items} là các hóa đơn giữa hai người lúc chuyển (chiều ngược đánh dấu isNetted),
+     * {@code debtTotal} là tổng ròng của chúng; amount có thể nhỏ hơn debtTotal khi chỉ chuyển một phần.
+     */
+    private static Map<String, Object> thirdPartySource(BilateralDebtEdge edge, long amount) {
+        List<Map<String, Object>> items = new ArrayList<>();
+        long total = 0L;
+        for (TransactionSharingMember ds : edge.debtShares) {
+            items.add(itemJson(ds, false));
+            total += ds.getShareAmount();
+        }
+        for (TransactionSharingMember ns : edge.nettedShares) {
+            items.add(itemJson(ns, true));
+            total -= ns.getShareAmount();
+        }
+        Map<String, Object> source = new LinkedHashMap<>();
+        source.put("personName", edge.debtor.getFullName());
+        source.put("counterpartName", edge.creditor.getFullName());
+        source.put("amount", amount);
+        source.put("debtTotal", total);
+        source.put("items", items);
+        return source;
     }
 
     private static boolean sameUser(User a, User b) {
@@ -418,22 +457,12 @@ public class ScheduledTaskService {
 
             List<Map<String, Object>> debtItemsJson = new ArrayList<>();
             for (TransactionSharingMember ds : edge.debtShares) {
-                debtItemsJson.add(Map.of(
-                        "transactionId", ds.getTransaction().getId().toString(),
-                        "transactionTitle", ds.getTransaction().getTitle(),
-                        "amount", ds.getShareAmount(),
-                        "isNetted", false
-                ));
+                debtItemsJson.add(itemJson(ds, false));
             }
 
             List<Map<String, Object>> nettedItemsJson = new ArrayList<>();
             for (TransactionSharingMember ns : edge.nettedShares) {
-                nettedItemsJson.add(Map.of(
-                        "transactionId", ns.getTransaction().getId().toString(),
-                        "transactionTitle", ns.getTransaction().getTitle(),
-                        "amount", ns.getShareAmount(),
-                        "isNetted", true
-                ));
+                nettedItemsJson.add(itemJson(ns, true));
             }
 
             // Xây dựng công thức giải trình chi tiết
@@ -499,6 +528,8 @@ public class ScheduledTaskService {
             breakdownMap.put("transferredDebtAmount", edge.transferredDebtAmount);
             breakdownMap.put("offsetCreditAmount", edge.offsetCreditAmount);
             breakdownMap.put("cycleOffsetAmount", edge.cycleOffsetAmount);
+            breakdownMap.put("offsetSources", edge.offsetSources);
+            breakdownMap.put("transferSources", edge.transferSources);
             breakdownMap.put("nettingDetailNote", nettingDetailNote);
             // Tên hiển thị trên FE: người được nhận nợ thay, hoặc người đã trả thay.
             if (!transferredFrom.isEmpty() || !offsetBy.isEmpty()) {
@@ -888,6 +919,11 @@ public class ScheduledTaskService {
             debtEdges.add(edgeAC);
         }
 
+        // Chụp hóa đơn hai cạnh trước khi chuyển bill/gộp share, để giải trình dòng "trả thay".
+        Map<String, Object> bcSource = thirdPartySource(edgeBC, k);
+        Map<String, Object> abSource = thirdPartySource(edgeAB, k);
+        edgeAC.transferSources.add(bcSource);
+
         edgeAB.netAmount -= k;
         edgeBC.netAmount -= k;
         edgeAC.netAmount += k;
@@ -923,6 +959,8 @@ public class ScheduledTaskService {
             edgeBC.offsetCreditAmount += remainder;
             if (remainder > 0) {
                 edgeBC.offsetByNames.add(userA.getFullName());
+                abSource.put("amount", remainder);
+                edgeBC.offsetSources.add(abSource);
                 // A trả C trước: bill B–C còn UNPAID đủ nhưng A đã trả thay phần lẻ → "C nợ B".
                 plannedInterims.add(new PlannedInterim(edgeAC, edgeBC, remainder, userB, userC,
                         "[Cấn trừ sao kê] " + userA.getFullName() + " đã trả " + userC.getFullName()

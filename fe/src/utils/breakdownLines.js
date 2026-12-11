@@ -18,10 +18,24 @@ export function breakdownLines(b, from, to, amount) {
     lines.push({ label: `Trừ phần của ${low(to)} trong ${nettedItems.length ? `${nettedItems.length} ` : ""}hóa đơn ${low(from)} trả`, amount: netted, sign: -1, items: nettedItems });
   }
   const third = b.transferredDebtorName || "thành viên khác";
-  if (b.transferredDebtAmount > 0) {
+  const sourceLine = (src, label, sign) => ({
+    label,
+    amount: src.amount || 0,
+    sign,
+    items: src.items || [],
+    // Chỉ lấy một phần khoản nợ đó: nói rõ để tổng hóa đơn lớn hơn số tiền không gây khó hiểu.
+    partOf: src.debtTotal && src.amount < src.debtTotal ? src.debtTotal : null,
+    // Hóa đơn chiều ngược (counterpart nợ person) làm giảm khoản nợ đó.
+    nettedNote: `trừ phần của ${src.counterpartName}, hóa đơn ${src.personName} trả`,
+  });
+  if (b.transferSources?.length) {
+    b.transferSources.forEach((src) => lines.push(sourceLine(src, `Trả thay khoản ${src.personName} nợ ${low(to)}`, 1)));
+  } else if (b.transferredDebtAmount > 0) {
     lines.push({ label: `Trả thay khoản ${third} nợ ${low(to)}`, amount: b.transferredDebtAmount, sign: 1, items: [] });
   }
-  if (b.offsetCreditAmount > 0) {
+  if (b.offsetSources?.length) {
+    b.offsetSources.forEach((src) => lines.push(sourceLine(src, `${src.personName} nợ ${low(from)}, chuyển thẳng cho ${low(to)}`, -1)));
+  } else if (b.offsetCreditAmount > 0) {
     lines.push({ label: `${third} nợ ${low(from)}, chuyển thẳng cho ${low(to)}`, amount: b.offsetCreditAmount, sign: -1, items: [] });
   }
   if (b.cycleOffsetAmount > 0) {

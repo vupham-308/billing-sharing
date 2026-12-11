@@ -50,6 +50,24 @@ public class PaymentRequestBreakdownResponse {
     @Builder.Default
     private List<PaymentRequestItemResponse> nettedItems = new ArrayList<>(); // Các hóa đơn cấn trừ từ chủ nợ
 
+    // Hóa đơn đứng sau các dòng trả thay (chỉ có ở sao kê chốt sau khi thêm trường này).
+    @Builder.Default
+    private List<ThirdPartySource> offsetSources = new ArrayList<>();   // Người khác nợ debtor, trả thẳng cho creditor
+    @Builder.Default
+    private List<ThirdPartySource> transferSources = new ArrayList<>(); // Debtor trả thay khoản người khác nợ creditor
+
+    /** personName nợ counterpartName; amount là phần lấy từ khoản đó, debtTotal là tổng ròng các hóa đơn. */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ThirdPartySource {
+        private String personName;
+        private String counterpartName;
+        private Long amount;
+        private Long debtTotal;
+        private List<PaymentRequestItemResponse> items = new ArrayList<>();
+    }
+
     /** Giao dịch tạm "debtor nợ payer amount", tự xóa khi yêu cầu đối ứng hoàn tất. */
     @Data
     @NoArgsConstructor

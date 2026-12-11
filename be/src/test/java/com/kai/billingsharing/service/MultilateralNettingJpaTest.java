@@ -267,6 +267,44 @@ class MultilateralNettingJpaTest {
     }
 
     @org.junit.jupiter.api.Test
+    void breakdownListsBillsBehindPassThroughDebts() {
+        services();
+        User a = user("A", -150000L), b = user("B", -250000L), c = user("C", 400000L);
+        Group group = Group.builder().name("pass-through-items").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 150000L); // A nợ B 150
+        UUID bc = invoice(group, c, b, 400000L); // B nợ C 400, không có bill nào vừa 150
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        PaymentRequest prBC = request(pending, b.getId(), c.getId());
+        PaymentRequest prAC = request(pending, a.getId(), c.getId());
+        assertEquals(250000L, prBC.getAmount());
+        assertEquals(150000L, prAC.getAmount());
+
+        // B→C: "A nợ B, chuyển thẳng cho C" kèm hóa đơn A–B.
+        var bcBreakdown = payments.parseBreakdownJson(prBC.getBreakdownJson());
+        assertEquals(150000L, bcBreakdown.getOffsetCreditAmount());
+        assertEquals(1, bcBreakdown.getOffsetSources().size());
+        var offset = bcBreakdown.getOffsetSources().get(0);
+        assertEquals("A", offset.getPersonName());
+        assertEquals("B", offset.getCounterpartName());
+        assertEquals(150000L, offset.getAmount());
+        assertEquals(150000L, offset.getDebtTotal());
+        assertEquals(shares.findById(ab).orElseThrow().getTransaction().getId(), offset.getItems().get(0).getTransactionId());
+
+        // A→C: "A trả thay khoản B nợ C" kèm hóa đơn B–C; chỉ lấy 150 trong 400.
+        var acBreakdown = payments.parseBreakdownJson(prAC.getBreakdownJson());
+        assertEquals(150000L, acBreakdown.getTransferredDebtAmount());
+        var transfer = acBreakdown.getTransferSources().get(0);
+        assertEquals("B", transfer.getPersonName());
+        assertEquals("C", transfer.getCounterpartName());
+        assertEquals(150000L, transfer.getAmount());
+        assertEquals(400000L, transfer.getDebtTotal());
+        assertEquals(shares.findById(bc).orElseThrow().getTransaction().getId(), transfer.getItems().get(0).getTransactionId());
+    }
+
+    @org.junit.jupiter.api.Test
     void bcRemainderMovesExactlyMatchingBcBillWithoutInterim() {
         services();
         User a = user("A", -600000L), b = user("B", -400000L), c = user("C", 1000000L);

@@ -28,3 +28,23 @@ test("adds an adjustment line instead of showing numbers that do not add up", ()
 test("no breakdown gives no lines", () => {
   expect(breakdownLines(null, "Bạn", "Kai", 1)).toEqual([]);
 });
+
+test("pass-through lines carry their own bills and say when only part of a debt is used", () => {
+  const lines = breakdownLines({
+    debtItems: [{ transactionTitle: "Tiền nhà", amount: 2500000 }],
+    offsetCreditAmount: 693759,
+    offsetSources: [{
+      personName: "Duy Thành Nguyễn", counterpartName: "Minh", amount: 693759, debtTotal: 900000,
+      items: [
+        { transactionTitle: "Ăn tối", amount: 1000000, isNetted: false },
+        { transactionTitle: "Cà phê", amount: 100000, isNetted: true },
+      ],
+    }],
+  }, "Minh", "Bạn", 2500000 - 693759);
+  const offset = lines[1];
+  expect(offset.label).toBe("Duy Thành Nguyễn nợ Minh, chuyển thẳng cho bạn");
+  expect(offset.items).toHaveLength(2);
+  expect(offset.partOf).toBe(900000);
+  expect(offset.nettedNote).toBe("trừ phần của Minh, hóa đơn Duy Thành Nguyễn trả");
+  expect(lines).toHaveLength(2);
+});
