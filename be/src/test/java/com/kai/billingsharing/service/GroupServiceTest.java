@@ -2,6 +2,7 @@ package com.kai.billingsharing.service;
 
 import com.kai.billingsharing.dto.request.AddMemberRequest;
 import com.kai.billingsharing.dto.request.CreateGroupRequest;
+import com.kai.billingsharing.dto.request.UpdateGroupSettlementRequest;
 import com.kai.billingsharing.dto.response.GroupDetailResponse;
 import com.kai.billingsharing.dto.response.GroupMemberResponse;
 import com.kai.billingsharing.dto.response.GroupResponse;
@@ -179,5 +180,84 @@ class GroupServiceTest {
         AppException ex = assertThrows(AppException.class, () -> groupService.addMember(groupId, request, adminUserDetails));
         assertEquals(HttpStatus.CONFLICT, ex.getStatus());
         assertTrue(ex.getMessage().contains("đã là thành viên"));
+    }
+
+    @Test
+    void testCreateGroup_ManualSettlementOnly_AllowsEmptyDays() {
+        CreateGroupRequest request = CreateGroupRequest.builder()
+                .name("Nhóm Tất Toán Thủ Công")
+                .autoSettleMonthly(false)
+                .build();
+
+        Group savedGroup = Group.builder()
+                .id(UUID.randomUUID())
+                .name("Nhóm Tất Toán Thủ Công")
+                .summaryDayOfMonth(List.of())
+                .autoSettleMonthly(false)
+                .createdBy(adminUser)
+                .build();
+
+        when(groupRepository.save(any(Group.class))).thenReturn(savedGroup);
+        when(groupMemberRepository.save(any(GroupMember.class))).thenAnswer(i -> i.getArgument(0));
+
+        GroupResponse response = groupService.createGroup(request, adminUserDetails);
+
+        assertFalse(response.isAutoSettleMonthly());
+        assertTrue(response.getSummaryDayOfMonth().isEmpty());
+    }
+
+    @Test
+    void testUpdateSettlementSettings_LeaderCanToggleAndEditDays() {
+        UUID groupId = UUID.randomUUID();
+        Group group = Group.builder()
+                .id(groupId)
+                .name("Nhóm Test")
+                .summaryDayOfMonth(new java.util.ArrayList<>(List.of(25)))
+                .autoSettleMonthly(true)
+                .createdBy(adminUser)
+                .build();
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupRepository.save(any(Group.class))).thenAnswer(i -> i.getArgument(0));
+        when(groupMemberRepository.findByGroupId(groupId)).thenReturn(List.of());
+        when(groupMemberRepository.countByGroupId(groupId)).thenReturn(1L);
+
+        // Switch to manual only
+        GroupResponse manualRes = groupService.updateSettlementSettings(
+                groupId,
+                UpdateGroupSettlementRequest.builder().autoSettleMonthly(false).build(),
+                adminUserDetails
+        );
+        assertFalse(manualRes.isAutoSettleMonthly());
+        assertEquals(List.of(25), manualRes.getSummaryDayOfMonth());
+
+        // Switch back to auto with new days
+        GroupResponse autoRes = groupService.updateSettlementSettings(
+                groupId,
+                UpdateGroupSettlementRequest.builder().autoSettleMonthly(true).summaryDayOfMonth(List.of(15, 5)).build(),
+                adminUserDetails
+        );
+        assertTrue(autoRes.isAutoSettleMonthly());
+        assertEquals(List.of(5, 15), autoRes.getSummaryDayOfMonth());
+    }
+
+    @Test
+    void testUpdateSettlementSettings_NonLeaderThrowsForbidden() {
+        UUID groupId = UUID.randomUUID();
+        Group group = Group.builder()
+                .id(groupId)
+                .name("Nhóm Test")
+                .createdBy(adminUser)
+                .build();
+
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+
+        AppException ex = assertThrows(AppException.class, () -> groupService.updateSettlementSettings(
+                groupId,
+                UpdateGroupSettlementRequest.builder().autoSettleMonthly(false).build(),
+                new CustomUserDetails(normalUser)
+        ));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+        verify(groupRepository, never()).save(any());
     }
 }

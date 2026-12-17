@@ -260,6 +260,9 @@ public class ScheduledTaskService {
         List<Group> groups = groupRepository.findBySummaryDayOfMonth(today);
 
         for (Group group : groups) {
+            if (!group.isAutoSettleEnabled()) {
+                continue;
+            }
             try {
                 processSummaryForGroup(group, todayDate.atTime(9, 0));
             } catch (Exception e) {

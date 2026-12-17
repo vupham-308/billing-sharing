@@ -12,6 +12,6 @@ import java.util.UUID;
 @Repository
 public interface GroupRepository extends JpaRepository<Group, UUID> {
 
-    @Query("SELECT DISTINCT g FROM Group g JOIN g.summaryDayOfMonth d WHERE d = :summaryDayOfMonth")
+    @Query("SELECT DISTINCT g FROM Group g JOIN g.summaryDayOfMonth d WHERE d = :summaryDayOfMonth AND (g.autoSettleMonthly IS NULL OR g.autoSettleMonthly = true)")
     List<Group> findBySummaryDayOfMonth(@Param("summaryDayOfMonth") Integer summaryDayOfMonth);
 }

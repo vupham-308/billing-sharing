@@ -36,6 +36,14 @@ public class Group {
     @Builder.Default
     private List<Integer> summaryDayOfMonth = new java.util.ArrayList<>();
 
+    @Builder.Default
+    @Column(name = "auto_settle_monthly")
+    private Boolean autoSettleMonthly = true;
+
+    public boolean isAutoSettleEnabled() {
+        return !Boolean.FALSE.equals(autoSettleMonthly);
+    }
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_id", nullable = false)
     private User createdBy;

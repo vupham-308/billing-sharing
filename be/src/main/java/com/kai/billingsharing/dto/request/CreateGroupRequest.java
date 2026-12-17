@@ -20,4 +20,6 @@ public class CreateGroupRequest {
 
     @JsonFormat(with = JsonFormat.Feature.ACCEPT_SINGLE_VALUE_AS_ARRAY)
     private List<Integer> summaryDayOfMonth;
+
+    private Boolean autoSettleMonthly;
 }

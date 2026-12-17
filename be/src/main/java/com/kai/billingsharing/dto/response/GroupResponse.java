@@ -18,6 +18,7 @@ public class GroupResponse {
     private UUID id;
     private String name;
     private List<Integer> summaryDayOfMonth;
+    private boolean autoSettleMonthly;
     private UUID createdById;
     private String createdByName;
     private Long myBalanceInGroup;

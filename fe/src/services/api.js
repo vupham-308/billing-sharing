@@ -84,6 +84,8 @@ export const groupApi = {
     api.post(`/groups/${groupId}/members`, memberData).then((res) => res.data),
   settleEarly: (groupId) =>
     api.post(`/groups/${groupId}/settle-early`).then((res) => res.data),
+  updateSettlementSettings: (groupId, data) =>
+    api.put(`/groups/${groupId}/settlement-settings`, data).then((res) => res.data),
   getGroupTransactions: (groupId, params) =>
     read(`/groups/${groupId}/transactions`, { params }),
 };

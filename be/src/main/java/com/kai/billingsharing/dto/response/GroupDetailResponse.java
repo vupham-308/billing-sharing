@@ -18,6 +18,7 @@ public class GroupDetailResponse {
     private UUID id;
     private String name;
     private List<Integer> summaryDayOfMonth;
+    private boolean autoSettleMonthly;
     private UserResponse createdBy;
     private List<GroupMemberResponse> members;
     private LocalDateTime createdAt;

@@ -2,6 +2,7 @@ package com.kai.billingsharing.controller;
 
 import com.kai.billingsharing.dto.request.AddMemberRequest;
 import com.kai.billingsharing.dto.request.CreateGroupRequest;
+import com.kai.billingsharing.dto.request.UpdateGroupSettlementRequest;
 import com.kai.billingsharing.dto.response.GroupDetailResponse;
 import com.kai.billingsharing.dto.response.GroupMemberResponse;
 import com.kai.billingsharing.dto.response.GroupResponse;
@@ -78,5 +79,14 @@ public class GroupController {
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         return ResponseEntity.ok(scheduledTaskService.settleGroupEarly(groupId, currentUser));
+    }
+
+    @PutMapping("/{groupId}/settlement-settings")
+    public ResponseEntity<GroupResponse> updateSettlementSettings(
+            @PathVariable UUID groupId,
+            @Valid @RequestBody UpdateGroupSettlementRequest request,
+            @AuthenticationPrincipal CustomUserDetails currentUser
+    ) {
+        return ResponseEntity.ok(groupService.updateSettlementSettings(groupId, request, currentUser));
     }
 }

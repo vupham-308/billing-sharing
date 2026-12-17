@@ -2,6 +2,7 @@ package com.kai.billingsharing.service;
 
 import com.kai.billingsharing.dto.request.AddMemberRequest;
 import com.kai.billingsharing.dto.request.CreateGroupRequest;
+import com.kai.billingsharing.dto.request.UpdateGroupSettlementRequest;
 import com.kai.billingsharing.dto.response.GroupDetailResponse;
 import com.kai.billingsharing.dto.response.GroupMemberResponse;
 import com.kai.billingsharing.dto.response.GroupResponse;
@@ -37,25 +38,13 @@ public class GroupService {
     @Transactional
     public GroupResponse createGroup(CreateGroupRequest request, CustomUserDetails currentUser) {
         User creator = currentUser.getUser();
-
-        if (request.getSummaryDayOfMonth() != null && !request.getSummaryDayOfMonth().isEmpty()) {
-            boolean hasInvalidDay = request.getSummaryDayOfMonth().stream()
-                    .anyMatch(d -> d == null || d < 1 || d > 27);
-            if (hasInvalidDay) {
-                throw new AppException("Ngày chốt sao kê chỉ hợp lệ từ ngày 1 đến ngày 27", HttpStatus.BAD_REQUEST);
-            }
-        }
-
-        List<Integer> summaryDays = (request.getSummaryDayOfMonth() != null && !request.getSummaryDayOfMonth().isEmpty())
-                ? request.getSummaryDayOfMonth().stream()
-                        .distinct()
-                        .sorted()
-                        .toList()
-                : List.of(25);
+        boolean autoSettle = !Boolean.FALSE.equals(request.getAutoSettleMonthly());
+        List<Integer> summaryDays = resolveSummaryDays(request.getSummaryDayOfMonth(), autoSettle, List.of(25));
 
         Group group = Group.builder()
                 .name(request.getName().trim())
                 .summaryDayOfMonth(summaryDays)
+                .autoSettleMonthly(autoSettle)
                 .createdBy(creator)
                 .build();
 
@@ -73,6 +62,7 @@ public class GroupService {
                 .id(savedGroup.getId())
                 .name(savedGroup.getName())
                 .summaryDayOfMonth(savedGroup.getSummaryDayOfMonth())
+                .autoSettleMonthly(savedGroup.isAutoSettleEnabled())
                 .createdById(creator.getId())
                 .createdByName(creator.getFullName())
                 .myBalanceInGroup(0L)
@@ -86,6 +76,89 @@ public class GroupService {
                         .joinedAt(creatorMember.getJoinedAt())
                         .build()))
                 .createdAt(savedGroup.getCreatedAt())
+                .build();
+    }
+
+    @Transactional
+    public GroupResponse updateSettlementSettings(
+            UUID groupId,
+            UpdateGroupSettlementRequest request,
+            CustomUserDetails currentUser
+    ) {
+        Group group = groupRepository.findById(groupId)
+                .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
+
+        if (group.getCreatedBy() == null || !group.getCreatedBy().getId().equals(currentUser.getId())) {
+            throw new AppException("Chỉ trưởng nhóm mới có quyền chỉnh sửa cài đặt tất toán", HttpStatus.FORBIDDEN);
+        }
+
+        boolean autoSettle = !Boolean.FALSE.equals(request.getAutoSettleMonthly());
+        List<Integer> fallbackDays = (group.getSummaryDayOfMonth() != null && !group.getSummaryDayOfMonth().isEmpty())
+                ? group.getSummaryDayOfMonth()
+                : List.of(25);
+        List<Integer> summaryDays = resolveSummaryDays(
+                request.getSummaryDayOfMonth(),
+                autoSettle,
+                fallbackDays
+        );
+
+        group.setAutoSettleMonthly(autoSettle);
+        if (autoSettle || (request.getSummaryDayOfMonth() != null && !request.getSummaryDayOfMonth().isEmpty())) {
+            group.setSummaryDayOfMonth(new java.util.ArrayList<>(summaryDays));
+        }
+
+        Group saved = groupRepository.save(group);
+        return buildGroupResponse(saved, currentUser.getId());
+    }
+
+    private List<Integer> resolveSummaryDays(List<Integer> requestedDays, boolean autoSettle, List<Integer> fallbackDays) {
+        if (requestedDays != null && !requestedDays.isEmpty()) {
+            boolean hasInvalidDay = requestedDays.stream()
+                    .anyMatch(d -> d == null || d < 1 || d > 27);
+            if (hasInvalidDay) {
+                throw new AppException("Ngày chốt sao kê chỉ hợp lệ từ ngày 1 đến ngày 27", HttpStatus.BAD_REQUEST);
+            }
+            return requestedDays.stream().distinct().sorted().toList();
+        }
+        if (!autoSettle) {
+            return Collections.emptyList();
+        }
+        return fallbackDays;
+    }
+
+    private GroupResponse buildGroupResponse(Group group, UUID currentUserId) {
+        List<GroupMember> groupMembers = groupMemberRepository.findByGroupId(group.getId());
+        List<GroupMemberResponse> memberResponses = groupMembers != null
+                ? groupMembers.stream().map(m -> GroupMemberResponse.builder()
+                        .id(m.getId())
+                        .userId(m.getUser().getId())
+                        .email(m.getUser().getEmail())
+                        .fullName(m.getUser().getFullName())
+                        .balance(m.getBalance())
+                        .joinedAt(m.getJoinedAt())
+                        .build()
+                ).collect(Collectors.toList())
+                : Collections.emptyList();
+
+        Long myBalance = groupMembers != null
+                ? groupMembers.stream()
+                        .filter(m -> m.getUser().getId().equals(currentUserId))
+                        .map(GroupMember::getBalance)
+                        .findFirst()
+                        .orElse(0L)
+                : 0L;
+
+        return GroupResponse.builder()
+                .id(group.getId())
+                .name(group.getName())
+                .summaryDayOfMonth(group.getSummaryDayOfMonth())
+                .autoSettleMonthly(group.isAutoSettleEnabled())
+                .createdById(group.getCreatedBy().getId())
+                .createdByName(group.getCreatedBy().getFullName())
+                .myBalanceInGroup(myBalance)
+                .memberCount(groupMemberRepository.countByGroupId(group.getId()))
+                .members(memberResponses)
+                .createdAt(group.getCreatedAt())
                 .build();
     }
 
@@ -150,6 +223,7 @@ public class GroupService {
                     .id(group.getId())
                     .name(group.getName())
                     .summaryDayOfMonth(group.getSummaryDayOfMonth())
+                    .autoSettleMonthly(group.isAutoSettleEnabled())
                     .createdById(group.getCreatedBy().getId())
                     .createdByName(group.getCreatedBy().getFullName())
                     .myBalanceInGroup(membership.getBalance())
@@ -195,6 +269,7 @@ public class GroupService {
                 .id(group.getId())
                 .name(group.getName())
                 .summaryDayOfMonth(group.getSummaryDayOfMonth())
+                .autoSettleMonthly(group.isAutoSettleEnabled())
                 .createdBy(creatorResponse)
                 .members(memberResponses)
                 .createdAt(group.getCreatedAt())

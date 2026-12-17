@@ -31,6 +31,7 @@ export default function Dashboard() {
   const [transactionError, setTransactionError] = useState("");
   const [transactionsLoading, setTransactionsLoading] = useState(false);
   const [memberGroup, setMemberGroup] = useState(null);
+  const [editingSettlementGroup, setEditingSettlementGroup] = useState(null);
   const [settlingGroupId, setSettlingGroupId] = useState(null);
 
   // State
@@ -264,6 +265,7 @@ export default function Dashboard() {
     try {
       const res = await groupApi.createGroup({
         name: formData.name,
+        autoSettleMonthly: formData.autoSettleMonthly,
         summaryDayOfMonth: formData.summaryDayOfMonth,
       });
       showToast(`Đã tạo nhóm "${res.name}" thành công!`);
@@ -277,9 +279,39 @@ export default function Dashboard() {
     }
   };
 
+  const handleUpdateSettlementSettings = async (formData) => {
+    if (!editingSettlementGroup) return;
+    try {
+      const updated = await groupApi.updateSettlementSettings(editingSettlementGroup.id, formData);
+      setGroups((prev) =>
+        prev.map((group) =>
+          group.id === updated.id
+            ? {
+                ...group,
+                autoSettleMonthly: updated.autoSettleMonthly,
+                summaryDayOfMonth: updated.summaryDayOfMonth,
+              }
+            : group
+        )
+      );
+      showToast(
+        updated.autoSettleMonthly
+          ? `Đã bật tự động tất toán hàng tháng cho nhóm "${updated.name}".`
+          : `Đã chuyển nhóm "${updated.name}" sang chế độ chỉ tất toán thủ công.`
+      );
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || "Không thể cập nhật cài đặt tất toán";
+      showToast(msg);
+      throw err;
+    }
+  };
+
   const handleSettleEarly = async (group) => {
+    const isManualOnly = group.autoSettleMonthly === false;
     const confirmed = window.confirm(
-      `Tất toán trước hạn nhóm "${group.name}"? Hệ thống sẽ tạo sao kê và đưa email vào hàng đợi gửi ngay.`
+      isManualOnly
+        ? `Tất toán nhóm "${group.name}"? Hệ thống sẽ tạo sao kê và đưa email vào hàng đợi gửi ngay.`
+        : `Tất toán trước hạn nhóm "${group.name}"? Hệ thống sẽ tạo sao kê và đưa email vào hàng đợi gửi ngay.`
     );
     if (!confirmed) return;
 
@@ -486,6 +518,7 @@ export default function Dashboard() {
               onOpenCreateModal={() => setIsGroupModalOpen(true)}
               currentUser={user}
               onAddMember={setMemberGroup}
+              onEditSettlement={setEditingSettlementGroup}
               onSettleEarly={handleSettleEarly}
               settlingGroupId={settlingGroupId}
             />
@@ -539,9 +572,13 @@ export default function Dashboard() {
       />
 
       <CreateGroupModal
-        isOpen={isGroupModalOpen}
-        onClose={() => setIsGroupModalOpen(false)}
-        onSubmit={handleCreateGroup}
+        isOpen={isGroupModalOpen || Boolean(editingSettlementGroup)}
+        editingGroup={editingSettlementGroup}
+        onClose={() => {
+          setIsGroupModalOpen(false);
+          setEditingSettlementGroup(null);
+        }}
+        onSubmit={editingSettlementGroup ? handleUpdateSettlementSettings : handleCreateGroup}
       />
 
       <VietQrModal
