@@ -48,14 +48,13 @@ fi
 echo "-> Port được sử dụng: $APP_PORT"
 
 # Chạy container với:
-# - Giới hạn RAM tối đa 768m và CPU 0.5 core để tránh nghẽn VPS
+# - Giới hạn RAM tối đa 768m
 # - --restart on-failure:1 chỉ thử lại đúng 1 lần duy nhất nếu lỗi
 # - -XX:+UseSerialGC và -Xms128m -Xmx384m để tối ưu tuyệt đối cho VPS ít tài nguyên
 docker run -d \
   --name "$CONTAINER_NAME" \
   --restart on-failure:1 \
   --memory="768m" \
-  --cpus="0.5" \
   --net=host \
   $ENV_FILE_FLAG \
   -v "$APP_DIR":/app \

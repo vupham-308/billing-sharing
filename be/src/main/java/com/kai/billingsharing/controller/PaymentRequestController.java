@@ -18,6 +18,7 @@ import java.util.UUID;
 public class PaymentRequestController {
 
     private final PaymentRequestService paymentRequestService;
+    private final com.kai.billingsharing.service.SnapshotBreakdownExplanation explanations;
 
     @GetMapping
     public ResponseEntity<Object> getMyPaymentRequests(
@@ -35,6 +36,7 @@ public class PaymentRequestController {
             @AuthenticationPrincipal CustomUserDetails currentUser
     ) {
         PaymentRequestResponse response = paymentRequestService.getPaymentRequestDetail(id, currentUser);
+        explanations.enrich(response);
         return ResponseEntity.ok(response);
     }
 

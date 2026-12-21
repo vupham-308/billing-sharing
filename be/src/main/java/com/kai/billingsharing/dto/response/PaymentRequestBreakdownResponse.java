@@ -50,6 +50,11 @@ public class PaymentRequestBreakdownResponse {
     @Builder.Default
     private List<PaymentRequestItemResponse> nettedItems = new ArrayList<>(); // Các hóa đơn cấn trừ từ chủ nợ
 
+    // Snapshot giải trình trước khi chuyển hóa đơn; không dùng để đánh dấu thanh toán.
+    private ThirdPartySource originalDebtSource;
+    private List<ThirdPartySource> fullOffsetSources;
+    private List<ThirdPartySource> fullTransferOutSources;
+
     // Hóa đơn đứng sau các dòng trả thay (chỉ có ở sao kê chốt sau khi thêm trường này).
     @Builder.Default
     private List<ThirdPartySource> offsetSources = new ArrayList<>();   // Người khác nợ debtor, trả thẳng cho creditor

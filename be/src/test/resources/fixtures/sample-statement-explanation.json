@@ -1,0 +1,490 @@
+{
+  "items": [
+    {
+      "requestId": "00000000-0000-0000-0000-00000000008a",
+      "debtorId": "b",
+      "creditorId": "c",
+      "debtorName": "B",
+      "creditorName": "C",
+      "breakdown": {
+        "grossDebt": 1250000,
+        "nettedCredit": 700000,
+        "netAmount": 250000,
+        "transferredDebtAmount": 0,
+        "cycleOffsetAmount": 0,
+        "offsetCreditAmount": 300000,
+        "debtItems": [
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000064",
+            "transactionTitle": "Hóa đơn mẫu 100",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000065",
+            "transactionTitle": "Hóa đơn mẫu 101",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000066",
+            "transactionTitle": "Hóa đơn mẫu 102",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000067",
+            "transactionTitle": "Hóa đơn mẫu 103",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000068",
+            "transactionTitle": "Hóa đơn mẫu 104",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000069",
+            "transactionTitle": "Hóa đơn mẫu 105",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006a",
+            "transactionTitle": "Hóa đơn mẫu 106",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006b",
+            "transactionTitle": "Hóa đơn mẫu 107",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006c",
+            "transactionTitle": "Hóa đơn mẫu 108",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006d",
+            "transactionTitle": "Hóa đơn mẫu 109",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006e",
+            "transactionTitle": "Hóa đơn mẫu 110",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000006f",
+            "transactionTitle": "Hóa đơn mẫu 111",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000070",
+            "transactionTitle": "Hóa đơn mẫu 112",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000071",
+            "transactionTitle": "Hóa đơn mẫu 113",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000072",
+            "transactionTitle": "Hóa đơn mẫu 114",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000073",
+            "transactionTitle": "Hóa đơn mẫu 115",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000074",
+            "transactionTitle": "Hóa đơn mẫu 116",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000075",
+            "transactionTitle": "Hóa đơn mẫu 117",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000076",
+            "transactionTitle": "Hóa đơn mẫu 118",
+            "amount": 62500,
+            "isNetted": false
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000077",
+            "transactionTitle": "Hóa đơn mẫu 119",
+            "amount": 62500,
+            "isNetted": false
+          }
+        ],
+        "nettedItems": [
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000078",
+            "transactionTitle": "Hóa đơn mẫu 120",
+            "amount": 140000,
+            "isNetted": true
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-000000000079",
+            "transactionTitle": "Hóa đơn mẫu 121",
+            "amount": 140000,
+            "isNetted": true
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000007a",
+            "transactionTitle": "Hóa đơn mẫu 122",
+            "amount": 140000,
+            "isNetted": true
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000007b",
+            "transactionTitle": "Hóa đơn mẫu 123",
+            "amount": 140000,
+            "isNetted": true
+          },
+          {
+            "transactionId": "00000000-0000-0000-0000-00000000007c",
+            "transactionTitle": "Hóa đơn mẫu 124",
+            "amount": 140000,
+            "isNetted": true
+          }
+        ],
+        "transferSources": [],
+        "offsetSources": [
+          {
+            "personName": "A",
+            "counterpartName": "B",
+            "amount": 300000,
+            "debtTotal": 550000,
+            "items": [
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007d",
+                "transactionTitle": "Hóa đơn mẫu 125",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007e",
+                "transactionTitle": "Hóa đơn mẫu 126",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000078",
+                "transactionTitle": "Hóa đơn mẫu 120",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007b",
+                "transactionTitle": "Hóa đơn mẫu 123",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007c",
+                "transactionTitle": "Hóa đơn mẫu 124",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007a",
+                "transactionTitle": "Hóa đơn mẫu 122",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000079",
+                "transactionTitle": "Hóa đơn mẫu 121",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007f",
+                "transactionTitle": "Hóa đơn mẫu 127",
+                "amount": 100000,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000080",
+                "transactionTitle": "Hóa đơn mẫu 128",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000081",
+                "transactionTitle": "Hóa đơn mẫu 129",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000082",
+                "transactionTitle": "Hóa đơn mẫu 130",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000083",
+                "transactionTitle": "Hóa đơn mẫu 131",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000084",
+                "transactionTitle": "Hóa đơn mẫu 132",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000085",
+                "transactionTitle": "Hóa đơn mẫu 133",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000086",
+                "transactionTitle": "Hóa đơn mẫu 134",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000087",
+                "transactionTitle": "Hóa đơn mẫu 135",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000088",
+                "transactionTitle": "Hóa đơn mẫu 136",
+                "amount": 25000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000089",
+                "transactionTitle": "Hóa đơn mẫu 137",
+                "amount": 25000,
+                "isNetted": true
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "requestId": "00000000-0000-0000-0000-00000000008f",
+      "debtorId": "a",
+      "creditorId": "c",
+      "debtorName": "A",
+      "creditorName": "C",
+      "breakdown": {
+        "grossDebt": 1400000,
+        "nettedCredit": 50000,
+        "netAmount": 1900000,
+        "transferredDebtAmount": 550000,
+        "offsetSources": [],
+        "transferSources": [
+          {
+            "personName": "B",
+            "counterpartName": "C",
+            "amount": 550000,
+            "debtTotal": 800000,
+            "items": [
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000064",
+                "transactionTitle": "Hóa đơn mẫu 100",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000065",
+                "transactionTitle": "Hóa đơn mẫu 101",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000066",
+                "transactionTitle": "Hóa đơn mẫu 102",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000067",
+                "transactionTitle": "Hóa đơn mẫu 103",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000068",
+                "transactionTitle": "Hóa đơn mẫu 104",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000069",
+                "transactionTitle": "Hóa đơn mẫu 105",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006a",
+                "transactionTitle": "Hóa đơn mẫu 106",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006b",
+                "transactionTitle": "Hóa đơn mẫu 107",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006c",
+                "transactionTitle": "Hóa đơn mẫu 108",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006d",
+                "transactionTitle": "Hóa đơn mẫu 109",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006e",
+                "transactionTitle": "Hóa đơn mẫu 110",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000006f",
+                "transactionTitle": "Hóa đơn mẫu 111",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000070",
+                "transactionTitle": "Hóa đơn mẫu 112",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000071",
+                "transactionTitle": "Hóa đơn mẫu 113",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000072",
+                "transactionTitle": "Hóa đơn mẫu 114",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000073",
+                "transactionTitle": "Hóa đơn mẫu 115",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000074",
+                "transactionTitle": "Hóa đơn mẫu 116",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000075",
+                "transactionTitle": "Hóa đơn mẫu 117",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000076",
+                "transactionTitle": "Hóa đơn mẫu 118",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000077",
+                "transactionTitle": "Hóa đơn mẫu 119",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000008b",
+                "transactionTitle": "Hóa đơn mẫu 139",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000008c",
+                "transactionTitle": "Hóa đơn mẫu 140",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000008d",
+                "transactionTitle": "Hóa đơn mẫu 141",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000008e",
+                "transactionTitle": "Hóa đơn mẫu 142",
+                "amount": 62500,
+                "isNetted": false
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000078",
+                "transactionTitle": "Hóa đơn mẫu 120",
+                "amount": 140000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-000000000079",
+                "transactionTitle": "Hóa đơn mẫu 121",
+                "amount": 140000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007a",
+                "transactionTitle": "Hóa đơn mẫu 122",
+                "amount": 140000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007b",
+                "transactionTitle": "Hóa đơn mẫu 123",
+                "amount": 140000,
+                "isNetted": true
+              },
+              {
+                "transactionId": "00000000-0000-0000-0000-00000000007c",
+                "transactionTitle": "Hóa đơn mẫu 124",
+                "amount": 140000,
+                "isNetted": true
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

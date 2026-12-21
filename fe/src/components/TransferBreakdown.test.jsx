@@ -84,3 +84,15 @@ test("two steps expand independently and show reverse bills as deductions", () =
   expect(screen.queryByText("Kai-Lý")).toBeNull();
   expect(screen.getByText("Hưng-Kai")).toBeTruthy();
 });
+
+test("shows original bills, the bilateral equation and full replacement payment", () => {
+  render(<TransferBreakdown from="Bạn" to="C" amount={250000} breakdown={{
+    originalDebtSource: { debtTotal: 800000, items: [{ transactionTitle: "Gốc", amount: 1500000 }, { transactionTitle: "Chiều ngược", amount: 700000, isNetted: true }] },
+    fullOffsetSources: [{ personName: "A", counterpartName: "B", amount: 550000, debtTotal: 550000, items: [] }],
+    fullTransferOutSources: [], offsetCreditAmount: 300000, nettingDetailNote: "Cấn trừ -300.000đ",
+  }} />);
+  expect(screen.getByText(/Sau cấn trừ hai chiều:/).textContent).toMatch(/1\.500\.000.*700\.000.*800\.000/);
+  expect(screen.getByText(/A nợ bạn, chuyển thẳng cho C/)).toBeTruthy();
+  expect(screen.getByText(/−550\.000/)).toBeTruthy();
+  expect(screen.queryByText("Cấn trừ -300.000đ")).toBeNull();
+});

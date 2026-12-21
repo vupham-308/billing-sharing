@@ -95,3 +95,18 @@ test("explicit zero totals are not replaced with the transfer amount", () => {
   expect(line.debtorSource.debtTotal).toBe(0);
   expect(line.debtorSource.amount).toBe(0);
 });
+
+test("original snapshot explains full two-way debt before the full third-party payment", () => {
+  const b = { netAmount: 250000, grossDebt: 1250000, nettedCredit: 700000,
+    debtItems: [{ transactionTitle: "Còn lại", amount: 1250000 }], nettedItems: [{ amount: 700000 }],
+    offsetCreditAmount: 300000, offsetSources: [{ personName: "A", amount: 300000 }],
+    originalDebtSource: { debtTotal: 800000, items: [{ transactionTitle: "Còn lại", amount: 1250000 },
+      { transactionTitle: "Đã chuyển sang Hưng", amount: 250000 }, { amount: 700000, isNetted: true }] },
+    fullOffsetSources: [{ personName: "A", counterpartName: "B", amount: 550000, debtTotal: 550000 }], fullTransferOutSources: [],
+  };
+  const lines = breakdownLines(b, "B", "C", 250000);
+  expect(lines.map((line) => line.sign * line.amount)).toEqual([1500000, -700000, -550000]);
+  expect(lines[1].bilateralSummary).toEqual({ gross: 1500000, netted: 700000, net: 800000 });
+  expect(lines.reduce((sum, line) => sum + line.sign * line.amount, 0)).toBe(250000);
+  expect(lines.some((line) => line.label.startsWith("Điều chỉnh"))).toBe(false);
+});

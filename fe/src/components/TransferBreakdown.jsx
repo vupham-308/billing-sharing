@@ -22,6 +22,13 @@ function ItemsList({ items, nettedNote }) {
   );
 }
 
+function BilateralSummary({ summary }) {
+  if (!summary) return null;
+  return <p className="mx-4 mb-3 rounded-lg bg-indigo-50 px-3 py-2 text-xs font-semibold text-indigo-800">
+    Sau cấn trừ hai chiều: {formatVND(summary.gross)} − {formatVND(summary.netted)} = {formatVND(summary.net)}
+  </p>;
+}
+
 function Line({ line, defaultOpen, from, to }) {
   const [open, setOpen] = useState(defaultOpen);
   const [openDebtorSource, setOpenDebtorSource] = useState(false);
@@ -70,6 +77,7 @@ function Line({ line, defaultOpen, from, to }) {
                 </button>
               )}
             </div>
+            <BilateralSummary summary={ds.bilateralSummary} />
             {openDebtorSource && <ItemsList items={ds.items} nettedNote={ds.nettedNote} />}
           </div>
 
@@ -96,6 +104,7 @@ function Line({ line, defaultOpen, from, to }) {
                 </button>
               )}
             </div>
+            <BilateralSummary summary={line.sourceSummary} />
             {open && <ItemsList items={line.items} nettedNote={line.nettedNote} />}
           </div>
         </div>
@@ -130,6 +139,7 @@ function Line({ line, defaultOpen, from, to }) {
         <span className={`text-sm font-bold whitespace-nowrap ${valueClass}`}>{value}</span>
         <ChevronDown aria-hidden="true" className={`w-4 h-4 text-slate-400 shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
+      <BilateralSummary summary={line.bilateralSummary || line.sourceSummary} />
       {open && (
         <div className="mx-4 mb-3">
           <ItemsList items={line.items} nettedNote={line.nettedNote} />
@@ -146,13 +156,15 @@ function Line({ line, defaultOpen, from, to }) {
 export default function TransferBreakdown({ breakdown, from, to, amount, viewerIsReceiver = false, note }) {
   const lines = breakdownLines(breakdown, from, to, amount);
   if (!lines.length) return null;
-  const detailNote = breakdown?.nettingDetailNote || note;
+  const hasOriginal = lines.some((line) => line.bilateralSummary);
+  const detailNote = hasOriginal ? null : breakdown?.nettingDetailNote || note;
 
   return (
     <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
       <h3 className="px-4 pt-3.5 pb-2.5 text-sm font-bold text-slate-900">
         Vì sao {from === "Bạn" ? "bạn" : from} chuyển cho {to === "Bạn" ? "bạn" : to} {formatVND(amount)}
       </h3>
+      {!hasOriginal && breakdown?.offsetCreditAmount > 0 && <p className="px-4 pb-3 text-xs text-slate-500">Kỳ này chỉ có chi tiết hóa đơn còn lại trong yêu cầu. Chưa đủ snapshot để trình bày đầy đủ nợ trước khi chuyển trả thay.</p>}
       <ul>
         {lines.map((line, i) => <Line key={i} line={line} defaultOpen={i === 0} from={from} to={to} />)}
       </ul>

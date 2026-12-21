@@ -51,6 +51,9 @@ public class ScheduledTaskService {
         long netAmount;
         long directDebtAmount;
         long grossDebt;
+        Map<String, Object> originalDebtSource;
+        List<Map<String, Object>> fullOffsetSources = new ArrayList<>();
+        List<Map<String, Object>> fullTransferOutSources = new ArrayList<>();
         long nettedCredit;
         long transferredDebtAmount = 0L;
         long offsetCreditAmount = 0L;
@@ -420,6 +423,7 @@ public class ScheduledTaskService {
             edge.nettedCredit = netDiff > 0 ? debt2To1 : debt1To2;
             edge.debtShares = netDiff > 0 ? shares1To2 : shares2To1;
             edge.nettedShares = netDiff > 0 ? shares2To1 : shares1To2;
+            edge.originalDebtSource = thirdPartySource(edge, edge.netAmount);
             debtEdges.add(edge);
         }
 
@@ -517,6 +521,9 @@ public class ScheduledTaskService {
             }
 
             Map<String, Object> breakdownMap = new LinkedHashMap<>();
+            breakdownMap.put("originalDebtSource", edge.originalDebtSource);
+            breakdownMap.put("fullOffsetSources", edge.fullOffsetSources);
+            breakdownMap.put("fullTransferOutSources", edge.fullTransferOutSources);
             breakdownMap.put("grossDebt", grossDebt);
             breakdownMap.put("nettedCredit", nettedCredit);
             breakdownMap.put("netAmount", netAmount);
@@ -929,6 +936,8 @@ public class ScheduledTaskService {
         Map<String, Object> abSourceForAc = thirdPartySource(edgeAB, k);
         bcSource.put("debtorSource", abSourceForAc);
         edgeAC.transferSources.add(bcSource);
+        edgeBC.fullOffsetSources.add(new LinkedHashMap<>(abSourceForAc));
+        edgeAB.fullTransferOutSources.add(new LinkedHashMap<>(bcSource));
 
         edgeAB.netAmount -= k;
         edgeBC.netAmount -= k;

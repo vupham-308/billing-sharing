@@ -339,6 +339,9 @@ class MultilateralNettingJpaTest {
         assertEquals(537062L, debtorSource.getDebtTotal());
         assertEquals(2, debtorSource.getItems().size());
         assertTrue(debtorSource.getItems().stream().anyMatch(i -> Boolean.TRUE.equals(i.getIsNetted())));
+        assertEquals(775439L, bc.getOriginalDebtSource().getDebtTotal());
+        assertEquals(3, bc.getOriginalDebtSource().getItems().size());
+        assertEquals(537062L, bc.getFullOffsetSources().get(0).getAmount());
         assertEquals(437062L, bc.getOffsetSources().get(0).getAmount());
         assertEquals(537062L, bc.getOffsetSources().get(0).getDebtTotal());
         var expectedAb = Set.of(shares.findById(ab).orElseThrow().getTransaction().getId(), shares.findById(ba).orElseThrow().getTransaction().getId());
