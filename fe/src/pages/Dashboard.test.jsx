@@ -1,18 +1,18 @@
 // @vitest-environment jsdom
 import React from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 
 const mocks = vi.hoisted(() => ({
-  groups: vi.fn(), transactions: vi.fn(), members: vi.fn(), addMember: vi.fn(),
+  groups: vi.fn(), transactions: vi.fn(), members: vi.fn(), addMember: vi.fn(), deleteGroup: vi.fn(),
   debts: vi.fn(), credits: vi.fn(), info: vi.fn(),
   user: { id: "u1", fullName: "An", role: "USER" },
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { ...mocks.user }, isLoading: false, refreshUser: vi.fn() }) }));
 vi.mock("../services/api", () => ({
-  groupApi: { getGroups: mocks.groups, getGroupTransactions: mocks.transactions, getMembers: mocks.members, addMember: mocks.addMember },
+  groupApi: { getGroups: mocks.groups, getGroupTransactions: mocks.transactions, getMembers: mocks.members, addMember: mocks.addMember, deleteGroup: mocks.deleteGroup },
   paymentRequestApi: { getMyDebts: mocks.debts, getMyCredits: mocks.credits },
   paymentInfoApi: { getMyInfo: mocks.info }, transactionApi: {},
 }));
@@ -103,4 +103,18 @@ test("late response from the previous group cannot overwrite the current selecti
   await waitFor(() => expect(screen.getByTestId("transactions").textContent).toBe("Nhóm đang chọn"));
   resolveOld({ content: [{ id: "old", title: "Kết quả cũ", groupId: "g1" }], totalPages: 1 });
   await waitFor(() => expect(screen.getByTestId("transactions").textContent).toBe("Nhóm đang chọn"));
+});
+
+test("group deletion waits for popup confirmation and cancel leaves the group intact", async () => {
+  mocks.deleteGroup.mockResolvedValue(undefined);
+  render(app());
+  fireEvent.click(await screen.findByRole("button", { name: "Xóa nhóm" }));
+  const popup = screen.getByRole("alertdialog", { name: "Xóa nhóm" });
+  expect(mocks.deleteGroup).not.toHaveBeenCalled();
+  fireEvent.click(within(popup).getByRole("button", { name: "Hủy" }));
+  expect(mocks.deleteGroup).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Xóa nhóm" }));
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xóa nhóm" }));
+  await waitFor(() => expect(mocks.deleteGroup).toHaveBeenCalledWith("g1"));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Nhóm Một", exact: true })).toBeNull());
 });

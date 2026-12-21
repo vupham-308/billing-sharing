@@ -1,3 +1,4 @@
+import useConfirmation from "../components/common/useConfirmation";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
@@ -25,6 +26,7 @@ import {
 } from "../services/api";
 
 export default function Dashboard() {
+  const { confirmAction, confirmationPopup } = useConfirmation();
   const { user, isLoading, refreshUser } = useAuth();
   const userId = user?.id;
   const dashboardRequest = useRef(0);
@@ -310,7 +312,7 @@ export default function Dashboard() {
 
   const handleSettleEarly = async (group) => {
     const isManualOnly = group.autoSettleMonthly === false;
-    const confirmed = window.confirm(
+    const confirmed = await confirmAction(
       isManualOnly
         ? `Tất toán nhóm "${group.name}"? Hệ thống sẽ tạo sao kê và đưa email vào hàng đợi gửi ngay.`
         : `Tất toán trước hạn nhóm "${group.name}"? Hệ thống sẽ tạo sao kê và đưa email vào hàng đợi gửi ngay.`
@@ -456,6 +458,7 @@ export default function Dashboard() {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+      {confirmationPopup}
         <div className="text-center space-y-3">
           <div className="w-10 h-10 border-4 border-indigo-600 border-t-transparent rounded-full animate-spin mx-auto" />
           <p className="text-xs text-slate-500 font-medium">Đang kiểm tra phiên đăng nhập...</p>
@@ -468,6 +471,7 @@ export default function Dashboard() {
   if (!user) {
     return (
       <div className="min-h-screen bg-slate-50 flex flex-col">
+      {confirmationPopup}
         <Navbar
           onOpenCreateTransaction={() => {}}
           onOpenCreateGroup={() => {}}
@@ -482,6 +486,7 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-dvh bg-slate-50/60 pb-16 relative">
+      {confirmationPopup}
       {/* Toast Notification */}
       {toastMessage && (
         <div className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-lg border border-slate-700 text-xs sm:text-sm font-medium animate-bounce flex items-center gap-2">
@@ -520,7 +525,7 @@ export default function Dashboard() {
               onOpenCreateModal={() => setIsGroupModalOpen(true)}
               currentUser={user}
               onDeleteGroup={async (group) => {
-                if (!window.confirm(`Xóa nhóm “${group.name}”? Chỉ xóa được khi nhóm đã hoàn tất mọi thanh toán. Dữ liệu sẽ được lưu trữ và nhóm sẽ ẩn khỏi danh sách.`)) return;
+                if (!(await confirmAction(`Xóa nhóm “${group.name}”? Chỉ xóa được khi nhóm đã hoàn tất mọi thanh toán. Dữ liệu sẽ được lưu trữ và nhóm sẽ ẩn khỏi danh sách.`, { title: "Xóa nhóm", confirmLabel: "Xóa nhóm", danger: true }))) return;
                 try {
                   await groupApi.deleteGroup(group.id);
                   setGroups((previous) => previous.filter((g) => g.id !== group.id));
@@ -542,7 +547,7 @@ export default function Dashboard() {
               onSelectGroup={handleSelectGroup}
               onEditTransaction={(tx) => setEditingTransactionId(tx.id)}
               onDeleteTransaction={async (tx) => {
-                if (!window.confirm(`Xóa hóa đơn “${tx.title}”? Số dư sẽ được tính lại sau khi xóa.`)) return;
+                if (!(await confirmAction(`Xóa hóa đơn “${tx.title}”? Số dư sẽ được tính lại sau khi xóa.`, { title: "Xóa hóa đơn", confirmLabel: "Xóa hóa đơn", danger: true }))) return;
                 try {
                   await transactionApi.delete(tx.id);
                   setTransactionRevision((v) => v + 1);

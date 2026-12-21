@@ -1,6 +1,8 @@
 import React, { useState, useMemo, useEffect } from "react";
 import {
   Receipt,
+  Pencil,
+  Trash2,
   Calendar,
   ChevronLeft,
   ChevronRight,
@@ -349,7 +351,19 @@ export default function RecentTransactions({
                           {tx.groupName}
                         </span>
                       )}
-                      {renderStatusBadge(isUserPaid)}
+                      <span className="inline-flex items-center gap-1.5">
+                        {renderStatusBadge(isUserPaid)}
+                        {isPayer && onEditTransaction && <button type="button" aria-label="Sửa hóa đơn" title="Sửa hóa đơn"
+                          onClick={(event) => { event.stopPropagation(); onEditTransaction(tx); }}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-indigo-50 hover:text-indigo-600 focus-visible:outline-2 focus-visible:outline-indigo-500">
+                          <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>}
+                        {isPayer && onDeleteTransaction && <button type="button" aria-label="Xóa hóa đơn" title="Xóa hóa đơn"
+                          onClick={(event) => { event.stopPropagation(); onDeleteTransaction(tx); }}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg text-slate-400 hover:bg-rose-50 hover:text-rose-600 focus-visible:outline-2 focus-visible:outline-rose-500">
+                          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                        </button>}
+                      </span>
                     </div>
                     <div className="flex items-center gap-2 text-xs text-slate-500 mt-1 flex-wrap">
                       <span className="inline-flex items-center gap-1 shrink-0">
@@ -410,10 +424,6 @@ export default function RecentTransactions({
                     <span>Chi tiết chia tiền ({tx.sharingMembers?.length || 0} người tham gia):</span>
                     <span className="text-slate-500 font-normal">Tổng hóa đơn: {formatVND(tx.totalAmount)}</span>
                   </div>
-                  {isPayer && (onEditTransaction || onDeleteTransaction) && <div className="flex gap-4 mb-3">
-                    {onEditTransaction && <button type="button" className="font-semibold text-indigo-700" onClick={() => onEditTransaction(tx)}>Sửa hóa đơn</button>}
-                    {onDeleteTransaction && <button type="button" className="font-semibold text-rose-700" onClick={() => onDeleteTransaction(tx)}>Xóa hóa đơn</button>}
-                  </div>}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {tx.sharingMembers?.map((m, idx) => (
                       <div

@@ -1,3 +1,4 @@
+import useConfirmation from "../components/common/useConfirmation";
 import React, { useState, useEffect } from "react";
 import { useParams, Link, useNavigate } from "react-router-dom";
 import {
@@ -20,6 +21,7 @@ import Navbar from "../components/Navbar";
 import TransferBreakdown from "../components/TransferBreakdown";
 
 export default function PaymentRequestDetail() {
+  const { confirmAction, confirmationPopup } = useConfirmation();
   const { id } = useParams();
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -57,7 +59,7 @@ export default function PaymentRequestDetail() {
   };
 
   const handleConfirmPaid = async () => {
-    if (!window.confirm("Bạn xác nhận đã chuyển tiền thành công cho chủ nợ?")) return;
+    if (!(await confirmAction("Bạn xác nhận đã chuyển tiền thành công cho chủ nợ?"))) return;
     setActionLoading(true);
     setError("");
     setSuccessMsg("");
@@ -73,7 +75,7 @@ export default function PaymentRequestDetail() {
   };
 
   const handleApprove = async () => {
-    if (!window.confirm("Bạn xác nhận đã nhận được tiền từ người nợ?")) return;
+    if (!(await confirmAction("Bạn xác nhận đã nhận được tiền từ người nợ?"))) return;
     setActionLoading(true);
     setError("");
     setSuccessMsg("");
@@ -89,7 +91,7 @@ export default function PaymentRequestDetail() {
   };
 
   const handleReject = async () => {
-    if (!window.confirm("Bạn có chắc muốn từ chối yêu cầu thanh toán này và yêu cầu người nợ chuyển lại?")) return;
+    if (!(await confirmAction("Bạn có chắc muốn từ chối yêu cầu thanh toán này và yêu cầu người nợ chuyển lại?"))) return;
     setActionLoading(true);
     setError("");
     setSuccessMsg("");
@@ -107,6 +109,7 @@ export default function PaymentRequestDetail() {
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      {confirmationPopup}
         <div className="text-center text-slate-500 text-sm">Đang tải thông tin yêu cầu thanh toán...</div>
       </div>
     );
@@ -115,6 +118,7 @@ export default function PaymentRequestDetail() {
   if (error && !request) {
     return (
       <div className="min-h-screen bg-slate-50 flex items-center justify-center p-4">
+      {confirmationPopup}
         <div className="bg-white p-8 rounded-2xl shadow-xs border border-slate-200 max-w-md w-full text-center space-y-4">
           <AlertCircle className="w-12 h-12 text-red-500 mx-auto" />
           <h2 className="text-base font-bold text-slate-900">Không thể truy cập</h2>
@@ -142,6 +146,7 @@ export default function PaymentRequestDetail() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
+      {confirmationPopup}
       <Navbar />
       <div className="max-w-4xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Navigation Breadcrumb & Group Context */}

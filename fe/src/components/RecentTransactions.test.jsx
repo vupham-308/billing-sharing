@@ -20,11 +20,13 @@ test("only invoices created by the current user show edit and delete actions", (
   const mine = { id: "mine", title: "Của mình", payerId: "me", totalAmount: 100, sharingMembers: [] };
   const other = { id: "other", title: "Của người khác", payerId: "someone", totalAmount: 100, sharingMembers: [] };
   render(<RecentTransactions currentUserId="me" transactions={[mine, other]} onEditTransaction={edit} onDeleteTransaction={remove} />);
-  fireEvent.click(screen.getByText("Của người khác"));
-  expect(screen.queryByRole("button", { name: "Sửa hóa đơn" })).toBeNull();
-  fireEvent.click(screen.getByText("Của mình"));
+  const editButton = screen.getByRole("button", { name: "Sửa hóa đơn" });
+  expect(screen.getAllByRole("button", { name: "Sửa hóa đơn" })).toHaveLength(1);
+  expect(editButton.closest("span").textContent).toContain("Đã thanh toán");
+  expect(editButton.textContent).toBe("");
   fireEvent.click(screen.getByRole("button", { name: "Sửa hóa đơn" }));
   fireEvent.click(screen.getByRole("button", { name: "Xóa hóa đơn" }));
+  expect(screen.queryByText(/Chi tiết chia tiền/)).toBeNull();
   expect(edit).toHaveBeenCalledWith(mine);
   expect(remove).toHaveBeenCalledWith(mine);
 });

@@ -1,3 +1,4 @@
+import useConfirmation from "../components/common/useConfirmation";
 import React, { useState, useEffect, useCallback } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
@@ -35,6 +36,7 @@ const STATUS_BADGES = {
 };
 
 export default function AdminOutbox() {
+  const { confirmAction, confirmationPopup } = useConfirmation();
   const { user } = useAuth();
   const navigate = useNavigate();
 
@@ -87,7 +89,7 @@ export default function AdminOutbox() {
   }, [user, navigate, fetchOutboxes]);
 
   const handleManualRetry = async (id) => {
-    if (!window.confirm("Bạn có chắc chắn muốn gửi lại email này?")) return;
+    if (!(await confirmAction("Bạn có chắc chắn muốn gửi lại email này?"))) return;
     setActionLoadingId(id);
     setSuccessMsg("");
     setError("");
@@ -103,7 +105,7 @@ export default function AdminOutbox() {
   };
 
   const handleCancel = async (id) => {
-    if (!window.confirm("Bạn có chắc chắn muốn hủy gửi email này?")) return;
+    if (!(await confirmAction("Bạn có chắc chắn muốn hủy gửi email này?"))) return;
     setActionLoadingId(id);
     setSuccessMsg("");
     setError("");
@@ -120,6 +122,7 @@ export default function AdminOutbox() {
 
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
+      {confirmationPopup}
       <Navbar />
       <div className="max-w-7xl mx-auto py-8 px-4 sm:px-6 lg:px-8 space-y-6">
         {/* Top Header */}
