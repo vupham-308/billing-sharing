@@ -85,7 +85,7 @@ public class GroupService {
             UpdateGroupSettlementRequest request,
             CustomUserDetails currentUser
     ) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
 
         if (group.getCreatedBy() == null || !group.getCreatedBy().getId().equals(currentUser.getId())) {
@@ -109,6 +109,42 @@ public class GroupService {
 
         Group saved = groupRepository.save(group);
         return buildGroupResponse(saved, currentUser.getId());
+    }
+
+    @Transactional
+    public GroupResponse updateEmailSettings(UUID groupId, java.util.Set<com.kai.billingsharing.entity.enums.EmailType> disabled, CustomUserDetails user) {
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
+                .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
+        if (!group.getCreatedBy().getId().equals(user.getId()))
+            throw new AppException("Chỉ trưởng nhóm mới có quyền chỉnh sửa email", HttpStatus.FORBIDDEN);
+        var allowed = java.util.EnumSet.of(com.kai.billingsharing.entity.enums.EmailType.INVOICE_DIGEST,
+                com.kai.billingsharing.entity.enums.EmailType.STATEMENT, com.kai.billingsharing.entity.enums.EmailType.DEBT_REMINDER,
+                com.kai.billingsharing.entity.enums.EmailType.PAYMENT_CONFIRMED, com.kai.billingsharing.entity.enums.EmailType.PAYMENT_APPROVED,
+                com.kai.billingsharing.entity.enums.EmailType.PAYMENT_REJECTED, com.kai.billingsharing.entity.enums.EmailType.PAYMENT_CANCELLED);
+        if (disabled == null || !allowed.containsAll(disabled))
+            throw new AppException("Loại email nhóm không hợp lệ", HttpStatus.BAD_REQUEST);
+        group.setDisabledEmailTypes(new java.util.HashSet<>(disabled));
+        return buildGroupResponse(groupRepository.save(group), user.getId());
+    }
+
+    private final com.kai.billingsharing.repository.PaymentRequestRepository paymentRequests;
+    private final com.kai.billingsharing.repository.TransactionSharingMemberRepository transactionShares;
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+    public void deleteGroup(UUID groupId, CustomUserDetails user) {
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
+                .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
+        if (!group.getCreatedBy().getId().equals(user.getId()))
+            throw new AppException("Chỉ trưởng nhóm mới có quyền xóa nhóm", HttpStatus.FORBIDDEN);
+        if (!paymentRequests.findActiveRequestsByGroupId(groupId, List.of(
+                com.kai.billingsharing.entity.enums.PaymentRequestStatus.PENDING,
+                com.kai.billingsharing.entity.enums.PaymentRequestStatus.WAITING_APPROVE)).isEmpty()
+                || transactionShares.findByTransactionGroupIdAndIsPaidFalse(groupId).stream()
+                    .anyMatch(s -> !s.getUser().getId().equals(s.getTransaction().getPayer().getId()))
+                || groupMemberRepository.findByGroupId(groupId).stream().anyMatch(m -> m.getBalance() != null && m.getBalance() != 0L))
+            throw new AppException("Chỉ có thể xóa nhóm khi đã hoàn tất mọi thanh toán và không còn công nợ", HttpStatus.CONFLICT);
+        group.setDeletedAt(java.time.LocalDateTime.now());
+        groupRepository.save(group);
     }
 
     private List<Integer> resolveSummaryDays(List<Integer> requestedDays, boolean autoSettle, List<Integer> fallbackDays) {
@@ -153,6 +189,7 @@ public class GroupService {
                 .name(group.getName())
                 .summaryDayOfMonth(group.getSummaryDayOfMonth())
                 .autoSettleMonthly(group.isAutoSettleEnabled())
+                .disabledEmailTypes(group.getDisabledEmailTypes())
                 .createdById(group.getCreatedBy().getId())
                 .createdByName(group.getCreatedBy().getFullName())
                 .myBalanceInGroup(myBalance)
@@ -164,7 +201,7 @@ public class GroupService {
 
     @Transactional
     public GroupMemberResponse addMember(UUID groupId, AddMemberRequest request, CustomUserDetails currentUser) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
 
         // Kiểm tra quyền: Chỉ người tạo nhóm hoặc Admin mới có quyền thêm thành viên
@@ -204,7 +241,7 @@ public class GroupService {
     public List<GroupResponse> getMyGroups(CustomUserDetails currentUser) {
         List<GroupMember> myMemberships = groupMemberRepository.findByUserId(currentUser.getId());
 
-        return myMemberships.stream().map(membership -> {
+        return myMemberships.stream().filter(m -> m.getGroup().getDeletedAt() == null).map(membership -> {
             Group group = membership.getGroup();
             List<GroupMember> groupMembers = groupMemberRepository.findByGroupId(group.getId());
             List<GroupMemberResponse> memberResponses = groupMembers != null
@@ -224,6 +261,7 @@ public class GroupService {
                     .name(group.getName())
                     .summaryDayOfMonth(group.getSummaryDayOfMonth())
                     .autoSettleMonthly(group.isAutoSettleEnabled())
+                    .disabledEmailTypes(group.getDisabledEmailTypes())
                     .createdById(group.getCreatedBy().getId())
                     .createdByName(group.getCreatedBy().getFullName())
                     .myBalanceInGroup(membership.getBalance())
@@ -236,7 +274,7 @@ public class GroupService {
 
     @Transactional(readOnly = true)
     public GroupDetailResponse getGroupDetail(UUID groupId, CustomUserDetails currentUser) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
 
         boolean isMember = groupMemberRepository.existsByGroupIdAndUserId(groupId, currentUser.getId());
@@ -270,6 +308,7 @@ public class GroupService {
                 .name(group.getName())
                 .summaryDayOfMonth(group.getSummaryDayOfMonth())
                 .autoSettleMonthly(group.isAutoSettleEnabled())
+                .disabledEmailTypes(group.getDisabledEmailTypes())
                 .createdBy(creatorResponse)
                 .members(memberResponses)
                 .createdAt(group.getCreatedAt())

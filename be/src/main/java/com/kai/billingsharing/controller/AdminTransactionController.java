@@ -23,6 +23,11 @@ public class AdminTransactionController {
     private final AdminTransactionService service;
     private final GroupRepository groups;
 
+    @GetMapping("/{id}/members")
+    public List<GroupMemberResponse> groupMembers(@PathVariable UUID id) {
+        return service.groupMembers(id);
+    }
+
     @PutMapping("/{id}")
     public void update(@PathVariable UUID id, @Valid @RequestBody AdminTransactionUpdateRequest request) {
         service.update(id, request);

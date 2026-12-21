@@ -30,7 +30,7 @@ public class TransactionService {
 
     @Transactional
     public TransactionDetailResponse createTransaction(UUID groupId, CreateTransactionRequest request, CustomUserDetails currentUser) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
 
         UUID currentUserId = currentUser.getId();

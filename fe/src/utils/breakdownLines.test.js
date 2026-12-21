@@ -48,3 +48,50 @@ test("pass-through lines carry their own bills and say when only part of a debt 
   expect(offset.nettedNote).toBe("trừ phần của Minh, hóa đơn Duy Thành Nguyễn trả");
   expect(lines).toHaveLength(2);
 });
+
+test("transferSources carry debtorSource so UI can show A->B debt before offsetting into B->C", () => {
+  const lines = breakdownLines({
+    debtItems: [{ transactionTitle: "Tiền nhà", amount: 1396001 }],
+    nettedItems: [{ transactionTitle: "Ăn sáng", amount: 50000 }],
+    transferredDebtAmount: 537062,
+    transferSources: [{
+      personName: "Kai",
+      counterpartName: "Vĩ Tuấn Lý",
+      amount: 537062,
+      debtTotal: 775439,
+      items: [{ transactionTitle: "Cà phê", amount: 775439 }],
+      debtorSource: {
+        personName: "Trần Mai Công Hưng",
+        counterpartName: "Kai",
+        amount: 537062,
+        debtTotal: 537062,
+        items: [{ transactionTitle: "Ăn tối", amount: 537062 }],
+      },
+    }],
+  }, "Trần Mai Công Hưng", "Vĩ Tuấn Lý", 1883063);
+
+  const transferLine = lines[2];
+  expect(transferLine.amount).toBe(537062);
+  expect(transferLine.debtorSource).toMatchObject({
+    personName: "Trần Mai Công Hưng",
+    counterpartName: "Kai",
+    amount: 537062,
+    debtTotal: 537062,
+  });
+  expect(transferLine.debtorSource.items).toHaveLength(1);
+  expect(lines.reduce((total, line) => total + line.sign * line.amount, 0)).toBe(1883063);
+  expect(lines.some((line) => line.label.startsWith("Điều chỉnh"))).toBe(false);
+});
+
+test("legacy aggregate transfer amounts work without source snapshots", () => {
+  const lines = breakdownLines({ transferredDebtAmount: 537062, transferredDebtorName: "Kai" }, "Hưng", "Lý", 537062);
+  expect(lines).toEqual([{ label: "Trả thay khoản Kai nợ Lý", amount: 537062, sign: 1, items: [] }]);
+});
+
+test("explicit zero totals are not replaced with the transfer amount", () => {
+  const [line] = breakdownLines({ transferSources: [{ amount: 100, debtTotal: 0,
+    debtorSource: { debtTotal: 0, amount: 0 } }] }, "A", "C", 100);
+  expect(line.sourceDebtTotal).toBe(0);
+  expect(line.debtorSource.debtTotal).toBe(0);
+  expect(line.debtorSource.amount).toBe(0);
+});

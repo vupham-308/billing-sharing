@@ -76,6 +76,7 @@ export const bankApi = {
 };
 
 export const groupApi = {
+  deleteGroup: (id) => api.delete(`/groups/${id}`),
   getGroups: () => read("/groups"),
   getGroup: (id) => read(`/groups/${id}`),
   createGroup: (data) => api.post("/groups", data).then((res) => res.data),
@@ -84,6 +85,7 @@ export const groupApi = {
     api.post(`/groups/${groupId}/members`, memberData).then((res) => res.data),
   settleEarly: (groupId) =>
     api.post(`/groups/${groupId}/settle-early`).then((res) => res.data),
+  updateEmailSettings: (groupId, data) => api.put(`/groups/${groupId}/email-settings`, data).then((res) => res.data),
   updateSettlementSettings: (groupId, data) =>
     api.put(`/groups/${groupId}/settlement-settings`, data).then((res) => res.data),
   getGroupTransactions: (groupId, params) =>
@@ -91,6 +93,8 @@ export const groupApi = {
 };
 
 export const transactionApi = {
+  update: (id, data) => api.put(`/transactions/${id}`, data),
+  delete: (id) => api.delete(`/transactions/${id}`),
   createTransaction: (groupId, data) =>
     api.post(`/groups/${groupId}/transactions`, data).then((res) => res.data),
   getTransaction: (id) => api.get(`/transactions/${id}`).then((res) => res.data),
@@ -121,6 +125,7 @@ export const adminOutboxApi = {
 };
 
 export const adminTransactionApi = {
+  members: (id) => api.get(`/admin/transactions/${id}/members`).then((res) => res.data),
   list: (params) => api.get("/admin/transactions", { params }).then((res) => res.data),
   groups: () => api.get("/admin/transactions/groups").then((res) => res.data),
   update: (id, data) => api.put(`/admin/transactions/${id}`, data).then((res) => res.data),
@@ -135,6 +140,7 @@ export const adminReconciliationApi = {
 };
 
 export const adminPaymentRequestApi = {
+  changeStatus: (id, status, reason) => api.put(`/admin/payment-requests/${id}/status`, { status, reason }).then((res) => res.data),
   list: (params) => api.get("/admin/payment-requests", { params }).then((res) => res.data),
   detail: (id) => api.get(`/admin/payment-requests/${id}`).then((res) => res.data),
   complete: (id, reason) => api.post(`/admin/payment-requests/${id}/complete`, { reason }).then((res) => res.data),

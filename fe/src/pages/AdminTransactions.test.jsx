@@ -5,11 +5,12 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { MemoryRouter } from "react-router-dom";
 import AdminTransactions from "./AdminTransactions";
 
-const mocks = vi.hoisted(() => ({ list: vi.fn(), groups: vi.fn(), update: vi.fn(), delete: vi.fn() }));
+const mocks = vi.hoisted(() => ({ list: vi.fn(), groups: vi.fn(), update: vi.fn(), delete: vi.fn(), members: vi.fn() }));
 vi.mock("../services/api", () => ({ adminTransactionApi: mocks }));
 vi.mock("../components/Navbar", () => ({ default: () => null }));
 beforeEach(() => {
   vi.resetAllMocks();
+  mocks.members.mockResolvedValue([]);
   mocks.groups.mockResolvedValue([{ id: "g1", name: "Nhóm Một" }, { id: "g2", name: "Nhóm Hai" }]);
   mocks.list.mockResolvedValue({ content: [{ id: "t1", title: "Ăn tối", groupName: "Nhóm Hai", payerName: "Thành", totalAmount: 21000,
     isPaid: false, sharingMembers: [{ id: "s1", fullName: "Minh", shareAmount: 7000, isPaid: false }] }], totalElements: 21, totalPages: 2 });
@@ -55,6 +56,7 @@ test("admin edits per-share status and refreshes after saving", async () => {
   render(app());
   await screen.findByText("Ăn tối");
   fireEvent.click(screen.getByRole("button", { name: "Sửa", exact: true }));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Lưu thay đổi" }).disabled).toBe(false));
   fireEvent.click(screen.getByRole("checkbox", { name: "Đã trả: Minh" }));
   fireEvent.change(screen.getByLabelText("Tên hóa đơn"), { target: { value: "Ăn tối đã sửa" } });
   fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
@@ -85,4 +87,31 @@ test("delete needs explicit confirmation and failed deletes keep the dialog open
   fireEvent.click(screen.getByRole("button", { name: "Xác nhận xóa" }));
   expect(await screen.findByText("Đã xóa hóa đơn. Lịch sử thanh toán được giữ lại.")).toBeTruthy();
   expect(mocks.delete).toHaveBeenCalledWith("t1", false, "Nhập trùng");
+});
+
+test("edit displays all group members, keeps existing shares and saves a newly allocated member", async () => {
+  mocks.members.mockResolvedValue([{ userId: "lan", fullName: "Lan" }]);
+  mocks.update.mockResolvedValue(undefined);
+  render(app());
+  await screen.findByText("Ăn tối");
+  fireEvent.click(screen.getByRole("button", { name: "Sửa", exact: true }));
+  const input = await screen.findByLabelText("Lan");
+  expect(input.value).toBe("0");
+  expect(screen.getByLabelText("Minh").value).toBe("7000");
+  fireEvent.change(input, { target: { value: "14000" } });
+  fireEvent.change(screen.getByLabelText(/Lý do/), { target: { value: "Bổ sung phần chia Lan" } });
+  fireEvent.click(screen.getByRole("button", { name: "Lưu thay đổi" }));
+  await waitFor(() => expect(mocks.update).toHaveBeenCalledWith("t1", expect.objectContaining({ sharingMembers: [
+    { id: "s1", shareAmount: 7000, isPaid: false }, { userId: "lan", shareAmount: 14000, isPaid: false },
+  ] })));
+});
+
+test("members load failure blocks save and supports retry", async () => {
+  mocks.members.mockRejectedValueOnce(new Error("network")).mockResolvedValueOnce([{ userId: "lan", fullName: "Lan" }]);
+  render(app()); await screen.findByText("Ăn tối");
+  fireEvent.click(screen.getByRole("button", { name: "Sửa", exact: true }));
+  await screen.findByText(/Không thể tải thành viên nhóm/);
+  expect(screen.getByRole("button", { name: "Lưu thay đổi" }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+  expect(await screen.findByLabelText("Lan")).toBeTruthy();
 });

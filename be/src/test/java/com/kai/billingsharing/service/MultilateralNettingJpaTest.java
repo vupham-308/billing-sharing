@@ -302,6 +302,53 @@ class MultilateralNettingJpaTest {
         assertEquals(150000L, transfer.getAmount());
         assertEquals(400000L, transfer.getDebtTotal());
         assertEquals(shares.findById(bc).orElseThrow().getTransaction().getId(), transfer.getItems().get(0).getTransactionId());
+        // Kiểm tra debtorSource (A đang nợ B bao nhiêu trước khi cấn trừ sang B→C)
+        var debtorSource = transfer.getDebtorSource();
+        assertNotNull(debtorSource);
+        assertEquals("A", debtorSource.getPersonName());
+        assertEquals("B", debtorSource.getCounterpartName());
+        assertEquals(150000L, debtorSource.getAmount());
+        assertEquals(150000L, debtorSource.getDebtTotal());
+        assertEquals(shares.findById(ab).orElseThrow().getTransaction().getId(), debtorSource.getItems().get(0).getTransactionId());
+    }
+
+    @org.junit.jupiter.api.Test
+    void debtorSourceKeepsFullTransferredAmountWhenOffsetUsesOnlyRemainder() {
+        services();
+        User a = user("Hưng", -537062L), b = user("Kai", -238377L), c = user("Lý", 775439L);
+        Group group = Group.builder().name("source-snapshot-remainder").createdBy(c).build();
+        em.persist(group);
+        UUID ab = invoice(group, b, a, 600000L);
+        UUID ba = invoice(group, a, b, 62938L);
+        UUID bcSmall = invoice(group, c, b, 100000L);
+        UUID bcLarge = invoice(group, c, b, 800000L);
+        UUID cb = invoice(group, b, c, 124561L);
+        reload();
+        var pending = settle(group.getId(), LocalDateTime.now());
+        var ac = payments.parseBreakdownJson(request(pending, a.getId(), c.getId()).getBreakdownJson());
+        var bc = payments.parseBreakdownJson(request(pending, b.getId(), c.getId()).getBreakdownJson());
+        var source = ac.getTransferSources().get(0);
+        assertEquals(537062L, source.getAmount());
+        assertEquals(775439L, source.getDebtTotal());
+        assertEquals(3, source.getItems().size());
+        var debtorSource = source.getDebtorSource();
+        assertNotNull(debtorSource);
+        assertEquals("Hưng", debtorSource.getPersonName());
+        assertEquals("Kai", debtorSource.getCounterpartName());
+        assertEquals(537062L, debtorSource.getAmount());
+        assertEquals(537062L, debtorSource.getDebtTotal());
+        assertEquals(2, debtorSource.getItems().size());
+        assertTrue(debtorSource.getItems().stream().anyMatch(i -> Boolean.TRUE.equals(i.getIsNetted())));
+        assertEquals(437062L, bc.getOffsetSources().get(0).getAmount());
+        assertEquals(537062L, bc.getOffsetSources().get(0).getDebtTotal());
+        var expectedAb = Set.of(shares.findById(ab).orElseThrow().getTransaction().getId(), shares.findById(ba).orElseThrow().getTransaction().getId());
+        assertEquals(expectedAb, debtorSource.getItems().stream().map(i -> i.getTransactionId()).collect(Collectors.toSet()));
+        var expectedBc = Set.of(shares.findById(bcSmall).orElseThrow().getTransaction().getId(), shares.findById(bcLarge).orElseThrow().getTransaction().getId(), shares.findById(cb).orElseThrow().getTransaction().getId());
+        assertEquals(expectedBc, source.getItems().stream().map(i -> i.getTransactionId()).collect(Collectors.toSet()));
+        // Các kỳ cũ không có debtorSource vẫn phải đọc được bằng DTO mới.
+        var legacy = payments.parseBreakdownJson("{\"netAmount\":537062,\"transferSources\":[{\"personName\":\"Kai\",\"amount\":537062,\"debtTotal\":775439}]}");
+        assertNotNull(legacy);
+        assertNull(legacy.getTransferSources().get(0).getDebtorSource());
     }
 
     @org.junit.jupiter.api.Test

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import HeroBalance from "../components/HeroBalance";
 import GroupList from "../components/GroupList";
+import EditOwnTransactionModal from "../components/modals/EditOwnTransactionModal";
 import RecentTransactions from "../components/RecentTransactions";
 import PaymentRequestsSection from "../components/PaymentRequestsSection";
 import PaymentInfoCard from "../components/PaymentInfoCard";
@@ -37,6 +38,7 @@ export default function Dashboard() {
   // State
   const [groups, setGroups] = useState([]);
   const [selectedGroupId, setSelectedGroupId] = useState(null);
+  const [editingTransactionId, setEditingTransactionId] = useState(null);
   const [transactions, setTransactions] = useState([]);
   const [debts, setDebts] = useState([]);
   const [credits, setCredits] = useState([]);
@@ -517,6 +519,15 @@ export default function Dashboard() {
               onOpenCreateGroup={() => setIsGroupModalOpen(true)}
               onOpenCreateModal={() => setIsGroupModalOpen(true)}
               currentUser={user}
+              onDeleteGroup={async (group) => {
+                if (!window.confirm(`Xóa nhóm “${group.name}”? Chỉ xóa được khi nhóm đã hoàn tất mọi thanh toán. Dữ liệu sẽ được lưu trữ và nhóm sẽ ẩn khỏi danh sách.`)) return;
+                try {
+                  await groupApi.deleteGroup(group.id);
+                  setGroups((previous) => previous.filter((g) => g.id !== group.id));
+                  if (selectedGroupId === group.id) setSelectedGroupId(null);
+                  showToast("Đã xóa nhóm.");
+                } catch (error) { showToast(error.response?.data?.message || "Không thể xóa nhóm."); }
+              }}
               onAddMember={setMemberGroup}
               onEditSettlement={setEditingSettlementGroup}
               onSettleEarly={handleSettleEarly}
@@ -526,7 +537,19 @@ export default function Dashboard() {
             {transactionsLoading && <p role="status" className="text-sm text-slate-500">Đang tải hóa đơn...</p>}
             {transactionError && <div role="alert" className="text-sm text-rose-600">{transactionError} <button type="button" onClick={() => setTransactionRevision((value) => value + 1)} className="underline">Thử lại</button></div>}
             <RecentTransactions
-              key={selectedGroupId || "all-groups"}
+              groups={groups}
+              selectedGroupId={selectedGroupId}
+              onSelectGroup={handleSelectGroup}
+              onEditTransaction={(tx) => setEditingTransactionId(tx.id)}
+              onDeleteTransaction={async (tx) => {
+                if (!window.confirm(`Xóa hóa đơn “${tx.title}”? Số dư sẽ được tính lại sau khi xóa.`)) return;
+                try {
+                  await transactionApi.delete(tx.id);
+                  setTransactionRevision((v) => v + 1);
+                  await Promise.all([loadDashboardData(), refreshUser()]);
+                  showToast("Đã xóa hóa đơn và cập nhật số dư.");
+                } catch (error) { showToast(error.response?.data?.message || "Không thể xóa hóa đơn."); }
+              }}
               transactions={filteredTransactions}
               currentUserId={user?.id}
               dateFilter={dateFilter}
@@ -554,6 +577,13 @@ export default function Dashboard() {
       </main>
 
       {/* Modals */}
+      {editingTransactionId && <EditOwnTransactionModal key={editingTransactionId} transactionId={editingTransactionId}
+        onClose={() => setEditingTransactionId(null)} onSaved={() => {
+          setEditingTransactionId(null);
+          setTransactionRevision((v) => v + 1);
+          Promise.all([loadDashboardData(), refreshUser()]).catch(() => showToast("Đã lưu hóa đơn. Vui lòng làm mới để tải lại số dư."));
+          showToast("Đã lưu hóa đơn và tính lại số dư.");
+        }} />}
       {memberGroup && <AddGroupMemberModal
         key={memberGroup.id}
         group={memberGroup}

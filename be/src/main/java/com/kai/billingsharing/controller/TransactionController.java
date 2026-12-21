@@ -24,6 +24,23 @@ import java.util.UUID;
 public class TransactionController {
 
     private final TransactionService transactionService;
+    private final com.kai.billingsharing.service.OwnedTransactionService ownedTransactions;
+
+    @PutMapping("/api/v1/transactions/{transactionId}")
+    public ResponseEntity<Void> updateTransaction(@PathVariable UUID transactionId,
+            @Valid @RequestBody com.kai.billingsharing.dto.request.AdminTransactionUpdateRequest request,
+            @AuthenticationPrincipal CustomUserDetails user) {
+        ownedTransactions.update(transactionId, request, user);
+        return ResponseEntity.noContent().build();
+    }
+
+    @DeleteMapping("/api/v1/transactions/{transactionId}")
+    public ResponseEntity<Void> deleteTransaction(@PathVariable UUID transactionId,
+            @AuthenticationPrincipal CustomUserDetails user) {
+        ownedTransactions.delete(transactionId, user);
+        return ResponseEntity.noContent().build();
+    }
+
 
     @PostMapping("/api/v1/groups/{groupId}/transactions")
     public ResponseEntity<TransactionDetailResponse> createTransaction(

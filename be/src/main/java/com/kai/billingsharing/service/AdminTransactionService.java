@@ -34,21 +34,45 @@ public class AdminTransactionService {
     /** Một yêu cầu thanh toán chứa phần chia. */
     public record ShareLink(UUID paymentRequestId, PaymentRequestStatus status) {}
 
+    @Transactional(readOnly = true)
+    public List<GroupMemberResponse> groupMembers(UUID transactionId) {
+        Transaction tx = find(transactionId);
+        return members.findByGroupId(tx.getGroup().getId()).stream()
+                .map(m -> GroupMemberResponse.builder().id(m.getId()).userId(m.getUser().getId())
+                        .fullName(m.getUser().getFullName()).email(m.getUser().getEmail()).build())
+                .sorted(Comparator.comparing(GroupMemberResponse::getFullName, Comparator.nullsLast(String::compareTo)))
+                .toList();
+    }
+
     @Transactional
     public void update(UUID id, AdminTransactionUpdateRequest request) {
         Transaction tx = find(id);
         var current = shares.findByTransactionId(id);
         var incoming = new HashMap<UUID, AdminTransactionUpdateRequest.ShareUpdate>();
+        var additions = new ArrayList<TransactionSharingMember>();
+        Set<UUID> participants = current.stream().map(s -> s.getUser().getId()).collect(Collectors.toSet());
         long sum = 0;
         for (var item : request.sharingMembers()) {
-            if (incoming.put(item.id(), item) != null) bad("Phần chia bị trùng");
+            if (item.id() != null) {
+                if (incoming.put(item.id(), item) != null) bad("Phần chia bị trùng");
+            } else {
+                if (item.userId() == null || !participants.add(item.userId())) bad("Thành viên phần chia không hợp lệ hoặc bị trùng");
+                if (item.shareAmount() <= 0) bad("Phần chia mới phải lớn hơn 0");
+                var member = members.findByGroupIdAndUserId(tx.getGroup().getId(), item.userId())
+                        .orElseThrow(() -> new AppException("Người được chia tiền không thuộc nhóm hóa đơn", HttpStatus.BAD_REQUEST));
+                boolean payer = item.userId().equals(tx.getPayer().getId());
+                if (payer && !item.isPaid()) bad("Phần của người ứng tiền phải là đã trả");
+                additions.add(TransactionSharingMember.builder().transaction(tx).user(member.getUser())
+                        .shareAmount(item.shareAmount()).isPaid(item.isPaid())
+                        .paidAt(item.isPaid() ? LocalDateTime.now() : null).build());
+            }
             try { sum = Math.addExact(sum, item.shareAmount()); }
             catch (ArithmeticException e) { bad("Tổng phần chia quá lớn"); }
         }
         if (sum != request.totalAmount()) bad("Tổng phần chia phải bằng tổng hóa đơn");
         if (!incoming.keySet().equals(current.stream().map(TransactionSharingMember::getId).collect(Collectors.toSet())))
             bad("Danh sách phần chia đã thay đổi. Hãy tải lại hóa đơn.");
-        boolean amountsChanged = !tx.getTotalAmount().equals(request.totalAmount()) ||
+        boolean amountsChanged = !additions.isEmpty() || !tx.getTotalAmount().equals(request.totalAmount()) ||
                 current.stream().anyMatch(s -> !s.getShareAmount().equals(incoming.get(s.getId()).shareAmount()));
         boolean statusChanged = current.stream().anyMatch(s -> !Objects.equals(s.getIsPaid(), incoming.get(s.getId()).isPaid()));
         var linked = links(tx);
@@ -67,6 +91,7 @@ public class AdminTransactionService {
             s.setIsPaid(next.isPaid());
             s.setShareAmount(next.shareAmount());
         }
+        current.addAll(shares.saveAll(additions));
         tx.setTitle(request.title().trim());
         tx.setTotalAmount(request.totalAmount());
         shares.flush();

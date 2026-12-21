@@ -1,4 +1,5 @@
 import React from "react";
+import GroupEmailSettings from "./GroupEmailSettings";
 import { Users, Calendar, Plus, FolderKanban, CheckCircle2, FileText, Settings2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatVND } from "../utils/formatters";
@@ -11,6 +12,7 @@ export default function GroupList({
   onOpenCreateModal,
   currentUser,
   onAddMember,
+  onDeleteGroup,
   onSettleEarly,
   onEditSettlement,
   settlingGroupId,
@@ -161,6 +163,8 @@ export default function GroupList({
                 )}
               </div>
 
+              {group.createdById === currentUser?.id && <GroupEmailSettings group={group} />}
+
               <div className="mt-3.5 pt-3 border-t border-slate-100/80 flex flex-wrap items-center justify-between gap-2">
                 <Link
                   to={`/groups/${group.id}/statements`}
@@ -197,6 +201,9 @@ export default function GroupList({
                       <span>Cài đặt tất toán</span>
                     </button>
                   )}
+                  {onDeleteGroup && group.createdById === currentUser?.id && <button type="button"
+                    onClick={(event) => { event.stopPropagation(); onDeleteGroup(group); }}
+                    className="text-xs font-semibold text-rose-700 px-2.5 py-1.5 rounded-lg bg-rose-50">Xóa nhóm</button>}
                   {onSettleEarly && group.createdById === currentUser?.id && (
                     <button
                       type="button"

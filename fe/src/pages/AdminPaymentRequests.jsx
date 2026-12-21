@@ -74,6 +74,7 @@ function RequestDetail({ id }) {
   const { data, loading, error, reload } = useLoader(() => adminPaymentRequestApi.detail(id), [id]);
   const [dialog, setDialog] = useState(null);
   const [success, setSuccess] = useState("");
+  const [nextStatus, setNextStatus] = useState("PENDING");
   const r = data?.request;
   const b = data?.breakdown;
 
@@ -92,6 +93,17 @@ function RequestDetail({ id }) {
           <div><p className="text-xs text-slate-500">Trạng thái</p><StatusBadge status={r.status} />{r.completedAt && <p className="text-xs text-slate-500 mt-1">{date(r.completedAt)}</p>}</div>
           <div><p className="text-xs text-slate-500">Nhóm · mã</p><p>{r.groupName || "—"} · {r.identify || "—"}</p><p className="text-xs text-slate-500">Tạo {date(r.createdAt)}</p></div>
           {data.note && <p className="sm:col-span-2 lg:col-span-4 text-slate-600">Ghi chú: {data.note}</p>}
+        </section>
+
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
+          <h2 className="font-bold">Đổi trạng thái yêu cầu</h2>
+          <div className="flex flex-wrap gap-3">
+            <select aria-label="Trạng thái mới" value={nextStatus} onChange={(e) => setNextStatus(e.target.value)} className="border rounded-lg p-2">
+              <option value="PENDING">Chờ thanh toán</option><option value="WAITING_APPROVE">Chờ xác nhận</option>
+              <option value="COMPLETED">Đã hoàn tất</option><option value="CANCELLED">Đã hủy</option>
+            </select>
+            <button disabled={nextStatus === r.status} onClick={() => setDialog("status")} className="bg-indigo-600 text-white px-4 py-2 rounded-lg disabled:opacity-40">Đổi trạng thái</button>
+          </div>
         </section>
 
         {r.status === "CANCELLED" && <p className="bg-slate-100 border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
@@ -161,6 +173,13 @@ function RequestDetail({ id }) {
         </section>
       </>}
 
+      {dialog === "status" && <ReasonDialog title="Đổi trạng thái yêu cầu thanh toán" confirmLabel="Lưu trạng thái"
+        onClose={() => setDialog(null)} onConfirm={async (reason) => {
+          await adminPaymentRequestApi.changeStatus(id, nextStatus, reason);
+          setDialog(null); setSuccess("Đã cập nhật trạng thái yêu cầu."); reload();
+        }}>
+        <p>Chuyển {r.status} → {nextStatus}. Hệ thống cập nhật bill, số dư và giao dịch tạm tương ứng. Hủy có thể áp dụng cho cả cụm cấn trừ liên quan.</p>
+      </ReasonDialog>}
       {dialog === "complete" && <ReasonDialog title="Xác nhận đã nhận tiền" confirmLabel="Xác nhận"
         onClose={() => setDialog(null)}
         onConfirm={async (reason) => {

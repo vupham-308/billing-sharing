@@ -15,6 +15,7 @@ import java.util.UUID;
 @AllArgsConstructor
 public class GroupResponse {
 
+    private java.util.Set<com.kai.billingsharing.entity.enums.EmailType> disabledEmailTypes;
     private UUID id;
     private String name;
     private List<Integer> summaryDayOfMonth;

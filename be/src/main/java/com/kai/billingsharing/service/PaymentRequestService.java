@@ -190,7 +190,7 @@ public class PaymentRequestService {
                     actionUrl
             );
 
-            emailOutboxService.recordOutbox(
+            if (allowsGroupEmail(saved, EmailType.PAYMENT_CONFIRMED)) emailOutboxService.recordOutbox(
                     EmailType.PAYMENT_CONFIRMED,
                     saved.getCreditor().getEmail(),
                     saved.getCreditor().getFullName(),
@@ -308,7 +308,7 @@ public class PaymentRequestService {
                     actionUrl
             );
 
-            emailOutboxService.recordOutbox(
+            if (allowsGroupEmail(saved, EmailType.PAYMENT_APPROVED)) emailOutboxService.recordOutbox(
                     EmailType.PAYMENT_APPROVED,
                     saved.getDebtor().getEmail(),
                     saved.getDebtor().getFullName(),
@@ -360,7 +360,7 @@ public class PaymentRequestService {
                     actionUrl
             );
 
-            emailOutboxService.recordOutbox(
+            if (allowsGroupEmail(saved, EmailType.PAYMENT_REJECTED)) emailOutboxService.recordOutbox(
                     EmailType.PAYMENT_REJECTED,
                     saved.getDebtor().getEmail(),
                     saved.getDebtor().getFullName(),
@@ -593,7 +593,7 @@ public class PaymentRequestService {
      * tạo giao dịch tạm gắn với yêu cầu đối ứng, để số dư suy ra từ bill UNPAID khớp thực tế.
      * Giao dịch tạm tự xóa khi yêu cầu đối ứng hoàn tất (cleanUpInterimAdjustments).
      */
-    private void createPlannedInterimAdjustments(PaymentRequest saved, PaymentRequestBreakdownResponse breakdown) {
+    public void createPlannedInterimAdjustments(PaymentRequest saved, PaymentRequestBreakdownResponse breakdown) {
         if (breakdown.getInterimPlans() == null) return;
         Group group = saved.getGroup() != null ? saved.getGroup()
                 : (saved.getTransaction() != null ? saved.getTransaction().getGroup() : null);
@@ -609,6 +609,11 @@ public class PaymentRequestService {
             if (payer == null || debtor == null) continue;
             createInterimAdjustment(group, counterpart.getId(), plan.getAmount(), payer, debtor, plan.getTitle());
         }
+    }
+
+    private boolean allowsGroupEmail(PaymentRequest pr, EmailType type) {
+        Group g = pr.getGroup() != null ? pr.getGroup() : (pr.getTransaction() != null ? pr.getTransaction().getGroup() : null);
+        return g == null || g.allowsEmail(type);
     }
 
     /** Giao dịch tạm "debtor nợ payer amount", tự xóa khi request {@code relatedPaymentRequestId} hoàn tất. */

@@ -66,6 +66,8 @@ public class PaymentRequestBreakdownResponse {
         private Long amount;
         private Long debtTotal;
         private List<PaymentRequestItemResponse> items = new ArrayList<>();
+        // Chiều nợ A -> B (debtor đang nợ người được trả thay bao nhiêu) để giải trình nguồn cấn trừ.
+        private ThirdPartySource debtorSource;
     }
 
     /** Giao dịch tạm "debtor nợ payer amount", tự xóa khi yêu cầu đối ứng hoàn tất. */

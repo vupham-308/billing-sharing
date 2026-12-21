@@ -170,6 +170,78 @@ public class AdminPaymentRequestService {
         return group.stream().map(PaymentRequest::getId).toList();
     }
 
+    private final GroupMemberRepository groupMembers;
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+    public Row changeStatus(UUID id, PaymentRequestStatus status, String reason) {
+        String why = AdminAuditService.requireReason(reason);
+        if (status == null) throw new AppException("Chưa chọn trạng thái", HttpStatus.BAD_REQUEST);
+        PaymentRequest pr = find(id);
+        Group targetGroup = pr.getGroup() != null ? pr.getGroup() : (pr.getTransaction() != null ? pr.getTransaction().getGroup() : null);
+        if (targetGroup != null && targetGroup.getDeletedAt() != null)
+            throw new AppException("Nhóm đã bị xóa, không thể thay đổi thanh toán", HttpStatus.CONFLICT);
+        PaymentRequestStatus before = pr.getStatus();
+        if (before == status) return row(pr);
+        // Reopening an old request must not claim bills used by a newer settlement.
+        Set<UUID> ownShares = new HashSet<>();
+        sharesOf(pr).forEach(s -> ownShares.add(s.getId()));
+        Set<PaymentRequest> overlapping = new HashSet<>();
+        sharesOf(pr).stream().map(s -> s.getTransaction().getId()).distinct()
+                .forEach(transactionId -> overlapping.addAll(requests.findLinkedToTransaction(transactionId)));
+        for (PaymentRequest other : overlapping) {
+            if (other.getId().equals(id) || other.getStatus() == PaymentRequestStatus.CANCELLED) continue;
+            if (sharesOf(other).stream().anyMatch(s -> ownShares.contains(s.getId())))
+                throw new AppException("Bill đã thuộc yêu cầu khác. Cần xử lý yêu cầu liên quan trước khi đổi trạng thái.", HttpStatus.CONFLICT);
+        }
+        if (status == PaymentRequestStatus.CANCELLED && before != PaymentRequestStatus.COMPLETED) {
+            cancel(id, why);
+            return row(pr);
+        }
+        List<PaymentRequest> linked = cancelGroup(pr);
+        if (before == PaymentRequestStatus.COMPLETED) {
+            for (var share : sharesOf(pr)) {
+                share.setIsPaid(false);
+                share.setPaidAt(null);
+                shares.save(share);
+            }
+            long amount = nz(pr.getAmount());
+            User debtor = pr.getDebtor(), creditor = pr.getCreditor();
+            debtor.setBalance(nz(debtor.getBalance()) - amount);
+            creditor.setBalance(nz(creditor.getBalance()) + amount);
+            users.save(debtor); users.save(creditor);
+            Group g = pr.getGroup() != null ? pr.getGroup() : (pr.getTransaction() != null ? pr.getTransaction().getGroup() : null);
+            if (g != null) {
+                groupMembers.findByGroupIdAndUserId(g.getId(), debtor.getId()).ifPresent(m -> { m.setBalance(nz(m.getBalance()) - amount); groupMembers.save(m); });
+                groupMembers.findByGroupIdAndUserId(g.getId(), creditor.getId()).ifPresent(m -> { m.setBalance(nz(m.getBalance()) + amount); groupMembers.save(m); });
+            }
+        } else if (before == PaymentRequestStatus.CANCELLED && sharesOf(pr).stream().anyMatch(s -> Boolean.TRUE.equals(s.getIsPaid()))) {
+            throw new AppException("Bill đã được thanh toán qua luồng khác, không thể mở lại yêu cầu.", HttpStatus.CONFLICT);
+        }
+        pr.setCompletedAt(null);
+        pr.setDebtorConfirmedAt(status == PaymentRequestStatus.WAITING_APPROVE ? LocalDateTime.now() : null);
+        pr.setStatus(status == PaymentRequestStatus.COMPLETED || status == PaymentRequestStatus.CANCELLED ? PaymentRequestStatus.PENDING : status);
+        requests.save(pr);
+        if (status == PaymentRequestStatus.COMPLETED) paymentRequestService.completePaymentInternal(pr, "ADMIN");
+        // Rebuild intermediate debts for the affected settlement component.
+        for (PaymentRequest item : linked) {
+            for (Transaction interim : transactions.findByRelatedPaymentRequestId(item.getId())) {
+                shares.deleteByTransactionId(interim.getId());
+                transactions.delete(interim);
+            }
+        }
+        transactions.flush();
+        for (PaymentRequest item : linked) {
+            if (item.getStatus() == PaymentRequestStatus.COMPLETED) {
+                var breakdown = paymentRequestService.parseBreakdownJson(item.getBreakdownJson());
+                if (breakdown != null) paymentRequestService.createPlannedInterimAdjustments(item, breakdown);
+            }
+        }
+        if (status == PaymentRequestStatus.CANCELLED) cancel(id, why);
+        audit.record("PAYMENT_REQUEST_STATUS_CHANGE", "PAYMENT_REQUEST", id, why,
+                Map.of("previousStatus", before.name(), "status", status.name()));
+        return row(pr);
+    }
+
     /** Cụm yêu cầu liên kết với nhau qua interimPlans (theo cả hai chiều). */
     private List<PaymentRequest> cancelGroup(PaymentRequest start) {
         Map<UUID, PaymentRequest> seen = new LinkedHashMap<>();
@@ -243,6 +315,7 @@ public class AdminPaymentRequestService {
      */
     private void notifyCancelled(PaymentRequest pr, PaymentRequestStatus previousStatus) {
         Group g = pr.getGroup() != null ? pr.getGroup() : (pr.getTransaction() != null ? pr.getTransaction().getGroup() : null);
+        if (g != null && !g.allowsEmail(EmailType.PAYMENT_CANCELLED)) return;
         String groupText = g != null ? " trong nhóm \"" + g.getName() + "\"" : "";
         long amount = nz(pr.getAmount());
         String amountText = String.format("%,d", amount).replace(',', '.') + "đ";

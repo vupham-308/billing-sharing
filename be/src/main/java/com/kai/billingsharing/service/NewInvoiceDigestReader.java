@@ -33,6 +33,7 @@ public class NewInvoiceDigestReader {
         var newShares = sharingRepository.findNewInvoiceShares(date.atStartOfDay(), date.plusDays(1).atStartOfDay());
         Map<UUID, List<TransactionSharingMember>> byUser = new LinkedHashMap<>();
         for (var share : newShares) {
+            if (share.getTransaction().getGroup() != null && !share.getTransaction().getGroup().allowsEmail(com.kai.billingsharing.entity.enums.EmailType.INVOICE_DIGEST)) continue;
             byUser.computeIfAbsent(share.getUser().getId(), id -> new ArrayList<>()).add(share);
         }
         if (byUser.isEmpty()) return List.of();
@@ -42,6 +43,7 @@ public class NewInvoiceDigestReader {
         // Include all outstanding shares, even before a scheduled PaymentRequest exists.
         // WAITING_APPROVE remains outstanding until the creditor approves it.
         for (var share : sharingRepository.findOutstandingForUsers(byUser.keySet())) {
+            if (share.getTransaction().getGroup() != null && !share.getTransaction().getGroup().allowsEmail(com.kai.billingsharing.entity.enums.EmailType.INVOICE_DIGEST)) continue;
             debts.merge(share.getUser().getId(), share.getShareAmount(), Long::sum);
             credits.merge(share.getTransaction().getPayer().getId(), share.getShareAmount(), Long::sum);
         }

@@ -27,7 +27,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.jpa.properties.hibernate.dialect=org.hibernate.dialect.H2Dialect",
         "spring.jpa.hibernate.ddl-auto=create-drop"
 })
-@Import({AdminTransactionController.class, AdminTransactionService.class, com.kai.billingsharing.service.AdminAuditService.class,
+@Import({com.kai.billingsharing.service.OwnedTransactionService.class, AdminTransactionController.class, AdminTransactionService.class, com.kai.billingsharing.service.AdminAuditService.class,
         AdminTransactionControllerTest.MethodSecurity.class})
 class AdminTransactionControllerTest {
     @TestConfiguration
@@ -36,12 +36,14 @@ class AdminTransactionControllerTest {
 
     @Autowired EntityManager em;
     @Autowired AdminTransactionController controller;
+    @Autowired com.kai.billingsharing.service.OwnedTransactionService owned;
 
     @Test
     @WithMockUser(roles = "USER")
     void membersCannotReadSystemInvoicesOrGroupOptions() {
         assertThrows(AccessDeniedException.class, () -> controller.list(null, null, null, null, null, 0, 20));
         assertThrows(AccessDeniedException.class, () -> controller.groups());
+        assertThrows(AccessDeniedException.class, () -> controller.groupMembers(UUID.randomUUID()));
         assertThrows(AccessDeniedException.class, () -> controller.update(UUID.randomUUID(), null));
         assertThrows(AccessDeniedException.class, () -> controller.delete(UUID.randomUUID(), false, "kiểm thử"));
     }
@@ -270,6 +272,57 @@ class AdminTransactionControllerTest {
         assertMemberBalance(second.getId(), payer.getId(), -70L);
         assertMemberBalance(empty.getId(), debtor.getId(), 0L);
         assertMemberBalance(empty.getId(), payer.getId(), 0L);
+    }
+
+    @Test
+    @WithMockUser(roles = "ADMIN")
+    void allGroupMembersCanBeAllocatedAndTheirBalancesAreRecalculated() {
+        UUID groupId = fixture("Members", "Dinner", false);
+        Group group = em.find(Group.class, groupId);
+        User extra = User.builder().email("extra@example.com").password("test").fullName("Extra").role(Role.USER).balance(0L).build();
+        em.persist(extra);
+        em.persist(GroupMember.builder().group(group).user(extra).balance(0L).build());
+        em.flush();
+        var row = controller.list(groupId, null, null, null, null, 0, 20).getContent().get(0);
+        assertEquals(3, controller.groupMembers(row.id()).size());
+        var updated = new java.util.ArrayList<>(row.sharingMembers().stream().map(s ->
+                new AdminTransactionUpdateRequest.ShareUpdate(s.getId(), s.getShareAmount(), s.getIsPaid())).toList());
+        updated.add(new AdminTransactionUpdateRequest.ShareUpdate(null, 50L, false, extra.getId()));
+        controller.update(row.id(), new AdminTransactionUpdateRequest("Dinner", 250L, updated, "Thêm Extra"));
+        em.flush(); em.clear();
+        assertEquals(-50L, em.find(User.class, extra.getId()).getBalance());
+        assertMemberBalance(groupId, extra.getId(), -50L);
+        assertEquals(150L, em.find(User.class, row.payerId()).getBalance());
+        assertEquals(3, controller.list(groupId, null, null, null, null, 0, 20).getContent().get(0).sharingMembers().size());
+    }
+
+    @Test
+    @WithMockUser(roles = "USER")
+    void ownerCanEditAndDeleteWhileOtherMembersCannot() {
+        UUID groupId = fixture("Owner", "Dinner", false);
+        em.flush();
+        Transaction tx = em.createQuery("select t from Transaction t where t.group.id = :id", Transaction.class).setParameter("id", groupId).getSingleResult();
+        var existing = em.createQuery("select s from TransactionSharingMember s where s.transaction.id = :id", TransactionSharingMember.class).setParameter("id", tx.getId()).getResultList();
+        User other = existing.stream().filter(s -> !s.getUser().getId().equals(tx.getPayer().getId())).findFirst().orElseThrow().getUser();
+        var changes = existing.stream().map(s -> new AdminTransactionUpdateRequest.ShareUpdate(s.getId(),
+                s.getUser().getId().equals(tx.getPayer().getId()) ? 100L : 150L, s.getIsPaid())).toList();
+        var request = new AdminTransactionUpdateRequest("Edited by owner", 250L, changes, null);
+        var outsider = new com.kai.billingsharing.security.CustomUserDetails(other);
+        assertThrows(AppException.class, () -> owned.update(tx.getId(), request, outsider));
+        assertThrows(AppException.class, () -> owned.delete(tx.getId(), outsider));
+        var owner = new com.kai.billingsharing.security.CustomUserDetails(tx.getPayer());
+        UUID payerId = tx.getPayer().getId(), otherId = other.getId(), id = tx.getId();
+        owned.update(id, request, owner);
+        em.flush(); em.clear();
+        assertEquals(-150L, em.find(User.class, otherId).getBalance());
+        assertEquals(150L, em.find(User.class, payerId).getBalance());
+        assertMemberBalance(groupId, otherId, -150L);
+        owned.delete(id, owner);
+        em.flush(); em.clear();
+        assertNull(em.find(Transaction.class, id));
+        assertEquals(0L, em.find(User.class, otherId).getBalance());
+        assertEquals(0L, em.find(User.class, payerId).getBalance());
+        assertMemberBalance(groupId, otherId, 0L);
     }
 
     private void assertMemberBalance(UUID groupId, UUID userId, long expected) {

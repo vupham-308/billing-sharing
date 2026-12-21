@@ -37,6 +37,12 @@ public class GroupController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    @DeleteMapping("/{groupId}")
+    public ResponseEntity<Void> deleteGroup(@PathVariable UUID groupId, @AuthenticationPrincipal CustomUserDetails user) {
+        groupService.deleteGroup(groupId, user);
+        return ResponseEntity.noContent().build();
+    }
+
     @PostMapping("/{groupId}/members")
     public ResponseEntity<GroupMemberResponse> addMember(
             @PathVariable UUID groupId,
@@ -71,6 +77,15 @@ public class GroupController {
     ) {
         GroupDetailResponse response = groupService.getGroupDetail(groupId, currentUser);
         return ResponseEntity.ok(response.getMembers());
+    }
+
+    public record EmailSettingsRequest(@jakarta.validation.constraints.NotNull java.util.Set<com.kai.billingsharing.entity.enums.EmailType> disabledEmailTypes) {}
+
+    @PutMapping("/{groupId}/email-settings")
+    public ResponseEntity<GroupResponse> updateEmailSettings(@PathVariable UUID groupId,
+            @Valid @RequestBody EmailSettingsRequest request,
+            @AuthenticationPrincipal CustomUserDetails user) {
+        return ResponseEntity.ok(groupService.updateEmailSettings(groupId, request.disabledEmailTypes(), user));
     }
 
     @PostMapping("/{groupId}/settle-early")

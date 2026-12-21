@@ -20,13 +20,26 @@ export function breakdownLines(b, from, to, amount) {
   const third = b.transferredDebtorName || "thành viên khác";
   const sourceLine = (src, label, sign) => ({
     label,
-    amount: src.amount || 0,
+    amount: src.amount ?? 0,
+    sourcePersonName: src.personName,
+    sourceCounterpartName: src.counterpartName,
+    sourceDebtTotal: src.debtTotal ?? src.amount ?? 0,
     sign,
     items: src.items || [],
     // Chỉ lấy một phần khoản nợ đó: nói rõ để tổng hóa đơn lớn hơn số tiền không gây khó hiểu.
-    partOf: src.debtTotal && src.amount < src.debtTotal ? src.debtTotal : null,
+    partOf: src.debtTotal != null && src.amount < src.debtTotal ? src.debtTotal : null,
     // Hóa đơn chiều ngược (counterpart nợ person) làm giảm khoản nợ đó.
     nettedNote: `trừ phần của ${src.counterpartName}, hóa đơn ${src.personName} trả`,
+    debtorSource: src.debtorSource
+      ? {
+          personName: src.debtorSource.personName,
+          counterpartName: src.debtorSource.counterpartName,
+          amount: src.debtorSource.amount ?? src.amount ?? 0,
+          debtTotal: src.debtorSource.debtTotal ?? src.debtorSource.amount ?? src.amount ?? 0,
+          items: src.debtorSource.items || [],
+          nettedNote: `trừ phần của ${src.debtorSource.counterpartName}, hóa đơn ${src.debtorSource.personName} trả`,
+        }
+      : null,
   });
   if (b.transferSources?.length) {
     b.transferSources.forEach((src) => lines.push(sourceLine(src, `Trả thay khoản ${src.personName} nợ ${low(to)}`, 1)));

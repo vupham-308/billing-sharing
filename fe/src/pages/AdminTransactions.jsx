@@ -21,6 +21,9 @@ export default function AdminTransactions() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [edit, setEdit] = useState(null);
+  const [membersLoading, setMembersLoading] = useState(false);
+  const [membersError, setMembersError] = useState("");
+  const [membersRetry, setMembersRetry] = useState(0);
   const [deleting, setDeleting] = useState(null);
   const [adjustBalances, setAdjustBalances] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -48,11 +51,33 @@ export default function AdminTransactions() {
     return () => { active = false; };
   }, [filters, page, revision]);
 
+  const editingId = edit?.id;
+  useEffect(() => {
+    if (!editingId) return;
+    let active = true;
+    adminTransactionApi.members(editingId).then((members) => {
+      if (!active) return;
+      setEdit((prev) => {
+        if (!prev || prev.id !== editingId) return prev;
+        const known = new Set(prev.sharingMembers.map((s) => s.userId));
+        return { ...prev, sharingMembers: [...prev.sharingMembers, ...members.filter((m) => !known.has(m.userId)).map((m) => ({
+          id: `member:${m.userId}`, userId: m.userId, fullName: m.fullName, shareAmount: 0,
+          isPaid: m.userId === prev.payerId, isNew: true,
+        }))] };
+      });
+      setMembersLoading(false);
+    }).catch(() => {
+      if (active) { setMembersLoading(false); setMembersError("Không thể tải thành viên nhóm. Vui lòng thử lại."); }
+    });
+    return () => { active = false; };
+  }, [editingId, membersRetry]);
+
   const beginLoad = () => { setLoading(true); setError(""); };
   const filter = (key, value) => { beginLoad(); setPage(0); setFilters((prev) => ({ ...prev, [key]: value })); };
   const changePage = (value) => { beginLoad(); setPage(value); };
   const openEdit = (tx) => {
     setActionError(""); setAdjustBalances(false); setReason("");
+    setMembersLoading(true); setMembersError("");
     setEdit({ ...tx, sharingMembers: tx.sharingMembers.map((s) => ({ ...s })) });
   };
   const changeShare = (id, key, value) => setEdit((prev) => ({ ...prev,
@@ -61,16 +86,18 @@ export default function AdminTransactions() {
   // Đổi tiền hoặc trạng thái thanh toán làm thay đổi số dư: bắt buộc nhập lý do (ghi nhật ký).
   const moneyChanged = Boolean(edit && original && (Number(edit.totalAmount) !== Number(original.totalAmount) ||
     edit.sharingMembers.some((s) => { const o = original.sharingMembers.find((x) => x.id === s.id);
+      if (s.isNew) return Number(s.shareAmount) > 0;
       return !o || Number(o.shareAmount) !== Number(s.shareAmount) || Boolean(o.isPaid) !== Boolean(s.isPaid); })));
   const needsReason = Boolean(deleting) || moneyChanged;
   const mutate = async (event) => {
     event.preventDefault();
+    if (edit && (membersLoading || membersError)) return;
     if (needsReason && reason.trim().length < 3) { setActionError("Vui lòng nhập lý do (ít nhất 3 ký tự)."); return; }
     setSaving(true); setActionError(""); setSuccess("");
     try {
       if (edit) {
         const payload = { title: edit.title.trim(), totalAmount: Number(edit.totalAmount),
-          sharingMembers: edit.sharingMembers.map((s) => ({ id: s.id, shareAmount: Number(s.shareAmount), isPaid: Boolean(s.isPaid) })) };
+          sharingMembers: edit.sharingMembers.filter((s) => !s.isNew || Number(s.shareAmount) > 0).map((s) => ({ ...(s.isNew ? { userId: s.userId } : { id: s.id }), shareAmount: Number(s.shareAmount), isPaid: Boolean(s.isPaid) })) };
         if (reason.trim()) payload.reason = reason.trim();
         await adminTransactionApi.update(edit.id, payload);
         setSuccess("Đã cập nhật hóa đơn.");
@@ -163,6 +190,9 @@ export default function AdminTransactions() {
               <label className="block text-sm">Tổng tiền<input required type="number" min="0" step="1" value={edit.totalAmount} onChange={(e) => setEdit((prev) => ({ ...prev, totalAmount: e.target.value }))} className="block w-full border rounded-lg p-2 mt-1" /></label>
               <div className="flex justify-between items-center"><h3 className="font-semibold text-sm">Phần chia và trạng thái</h3>
                 <button type="button" onClick={() => setEdit((prev) => ({ ...prev, sharingMembers: prev.sharingMembers.map((s) => ({ ...s, isPaid: true })) }))} className="text-sm text-emerald-700">Đánh dấu tất cả đã trả</button></div>
+              {membersLoading && <p role="status" className="text-sm text-slate-500">Đang tải thành viên nhóm...</p>}
+              {membersError && <p role="alert" className="text-rose-700 text-sm">{membersError} <button type="button" onClick={() => { setMembersError(""); setMembersLoading(true); setMembersRetry((v) => v + 1); }} className="underline">Thử lại</button></p>}
+              <p className="text-xs text-slate-500">Thành viên chưa tham gia hóa đơn có phần chia bằng 0. Nhập số tiền để thêm vào hóa đơn.</p>
               {edit.sharingMembers.map((s) => <div key={s.id} className="grid sm:grid-cols-2 gap-3 border rounded-xl p-3">
                 <label className="text-sm">{s.fullName}<input required type="number" min="0" step="1" value={s.shareAmount} onChange={(e) => changeShare(s.id, "shareAmount", e.target.value)} className="block w-full border rounded-lg p-2 mt-1" /></label>
                 <label className="flex items-center gap-2 text-sm"><input aria-label={`Đã trả: ${s.fullName}`} type="checkbox" checked={Boolean(s.isPaid)} disabled={s.userId === edit.payerId} onChange={(e) => changeShare(s.id, "isPaid", e.target.checked)} />Đã trả</label>
@@ -175,7 +205,7 @@ export default function AdminTransactions() {
               <textarea maxLength={1000} rows={2} value={reason} onChange={(e) => setReason(e.target.value)} className="block w-full border rounded-lg p-2 mt-1" /></label>}
             {actionError && <p role="alert" className="text-rose-700">{actionError}</p>}
             <div className="flex justify-end gap-3"><button type="button" disabled={saving} onClick={() => { setEdit(null); setDeleting(null); }} className="border rounded-lg px-4 py-2">Hủy</button>
-              <button disabled={saving} className={`rounded-lg px-4 py-2 text-white disabled:opacity-50 ${edit ? "bg-indigo-600" : "bg-rose-600"}`}>{saving ? "Đang xử lý..." : edit ? "Lưu thay đổi" : "Xác nhận xóa"}</button></div>
+              <button disabled={saving || Boolean(edit && (membersLoading || membersError))} className={`rounded-lg px-4 py-2 text-white disabled:opacity-50 ${edit ? "bg-indigo-600" : "bg-rose-600"}`}>{saving ? "Đang xử lý..." : edit ? "Lưu thay đổi" : "Xác nhận xóa"}</button></div>
           </form>
         </section>
       </div>}

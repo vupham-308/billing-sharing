@@ -273,7 +273,7 @@ public class ScheduledTaskService {
 
     @Transactional
     public ManualSettlementResponse settleGroupEarly(UUID groupId, CustomUserDetails currentUser) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", org.springframework.http.HttpStatus.NOT_FOUND));
         if (group.getCreatedBy() == null || !group.getCreatedBy().getId().equals(currentUser.getId())) {
             throw new AppException("Chỉ trưởng nhóm mới có quyền tất toán trước hạn", org.springframework.http.HttpStatus.FORBIDDEN);
@@ -307,7 +307,7 @@ public class ScheduledTaskService {
     /** Admin tất toán nhóm: như trưởng nhóm tất toán trước hạn nhưng không cần là trưởng nhóm. */
     @Transactional
     public ManualSettlementResponse settleGroupAsAdmin(UUID groupId) {
-        Group group = groupRepository.findById(groupId)
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
                 .orElseThrow(() -> new AppException("Nhóm không tồn tại", org.springframework.http.HttpStatus.NOT_FOUND));
         LocalDateTime now = LocalDateTime.now(businessClock);
         statementPeriodRepository.findTopByGroupIdOrderByEndDateDesc(groupId)
@@ -325,6 +325,7 @@ public class ScheduledTaskService {
 
     @Transactional
     public ManualSettlementResponse processSummaryForGroup(Group group, LocalDateTime endDate) {
+        if (group.getDeletedAt() != null) throw new AppException("Nhóm đã bị xóa", org.springframework.http.HttpStatus.NOT_FOUND);
         int createdPaymentRequests = 0;
         int existingPaymentRequests = 0;
         // 1. Đồng bộ các khoản chi tiêu chưa thanh toán thành PaymentRequest PENDING (với cấn trừ nợ chéo 2 chiều)
@@ -790,7 +791,7 @@ public class ScheduledTaskService {
             String businessKey = "STATEMENT:" + group.getId() + ":" + debtor.getId() + ":" + periodNumber;
             String subject = "Sao kê chi tiêu nhóm " + group.getName() + " - " + periodTitle;
 
-            if (!SUPPRESS_EMAILS.get()) emailOutboxService.recordOutbox(
+            if (!SUPPRESS_EMAILS.get() && group.allowsEmail(EmailType.STATEMENT)) emailOutboxService.recordOutbox(
                     EmailType.STATEMENT,
                     debtor.getEmail(),
                     debtor.getFullName(),
@@ -880,7 +881,7 @@ public class ScheduledTaskService {
             String businessKey = "STATEMENT_CREDIT:" + group.getId() + ":" + creditor.getId() + ":" + periodNumber;
             String subject = "Thông báo nhận tiền sao kê nhóm " + group.getName() + " - " + periodTitle;
 
-            if (!SUPPRESS_EMAILS.get()) emailOutboxService.recordOutbox(
+            if (!SUPPRESS_EMAILS.get() && group.allowsEmail(EmailType.STATEMENT)) emailOutboxService.recordOutbox(
                     EmailType.STATEMENT,
                     creditor.getEmail(),
                     creditor.getFullName(),
@@ -924,7 +925,9 @@ public class ScheduledTaskService {
 
         // Chụp hóa đơn hai cạnh trước khi chuyển bill/gộp share, để giải trình dòng "trả thay".
         Map<String, Object> bcSource = thirdPartySource(edgeBC, k);
-        Map<String, Object> abSource = thirdPartySource(edgeAB, k);
+        // Snapshot này giữ nguyên amount=k; offsetSources bên dưới dùng bản sao cho phần lẻ.
+        Map<String, Object> abSourceForAc = thirdPartySource(edgeAB, k);
+        bcSource.put("debtorSource", abSourceForAc);
         edgeAC.transferSources.add(bcSource);
 
         edgeAB.netAmount -= k;
@@ -962,6 +965,7 @@ public class ScheduledTaskService {
             edgeBC.offsetCreditAmount += remainder;
             if (remainder > 0) {
                 edgeBC.offsetByNames.add(userA.getFullName());
+                Map<String, Object> abSource = new LinkedHashMap<>(abSourceForAc);
                 abSource.put("amount", remainder);
                 edgeBC.offsetSources.add(abSource);
                 // A trả C trước: bill B–C còn UNPAID đủ nhưng A đã trả thay phần lẻ → "C nợ B".
@@ -1071,6 +1075,8 @@ public class ScheduledTaskService {
         // Gom toàn bộ nợ theo Debtor
         Map<User, List<PaymentRequest>> debtorMap = new LinkedHashMap<>();
         for (PaymentRequest pr : pendingRequests) {
+            Group emailGroup = pr.getGroup() != null ? pr.getGroup() : (pr.getTransaction() != null ? pr.getTransaction().getGroup() : null);
+            if (emailGroup != null && !emailGroup.allowsEmail(EmailType.DEBT_REMINDER)) continue;
             debtorMap.computeIfAbsent(pr.getDebtor(), k -> new ArrayList<>()).add(pr);
         }
 

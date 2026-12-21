@@ -10,6 +10,10 @@ public record AdminTransactionUpdateRequest(
         @NotNull @PositiveOrZero Long totalAmount,
         @NotEmpty List<@Valid ShareUpdate> sharingMembers,
         @Size(max = 1000) String reason) {
-    public record ShareUpdate(@NotNull UUID id, @NotNull @PositiveOrZero Long shareAmount,
-                              @NotNull Boolean isPaid) {}
+    public record ShareUpdate(UUID id, @NotNull @PositiveOrZero Long shareAmount,
+                              @NotNull Boolean isPaid, UUID userId) {
+        public ShareUpdate(UUID id, Long shareAmount, Boolean isPaid) {
+            this(id, shareAmount, isPaid, null);
+        }
+    }
 }

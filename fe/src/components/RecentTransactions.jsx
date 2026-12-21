@@ -22,6 +22,11 @@ const PAGE_SIZE = 20;
 
 export default function RecentTransactions({
   transactions = [],
+  groups = [],
+  selectedGroupId = null,
+  onSelectGroup,
+  onEditTransaction,
+  onDeleteTransaction,
   currentUserId,
   page = 0,
   totalPages = 1,
@@ -41,7 +46,7 @@ export default function RecentTransactions({
   // Reset page to 0 when filters or sort change
   useEffect(() => {
     setCurrentPage(0);
-  }, [searchQuery, statusFilter, typeFilter, sortBy, dateFilter]);
+  }, [searchQuery, statusFilter, typeFilter, sortBy, dateFilter, selectedGroupId]);
 
   const toggleExpand = (id) => {
     setExpandedTxId((prev) => (prev === id ? null : id));
@@ -152,9 +157,10 @@ export default function RecentTransactions({
     }
   };
 
-  const isFiltered = searchQuery.trim() !== "" || statusFilter !== "ALL" || typeFilter !== "ALL" || sortBy !== "DATE_DESC";
+  const isFiltered = !!selectedGroupId || searchQuery.trim() !== "" || statusFilter !== "ALL" || typeFilter !== "ALL" || sortBy !== "DATE_DESC";
 
   const handleResetFilters = () => {
+    onSelectGroup?.(null);
     setSearchQuery("");
     setStatusFilter("ALL");
     setTypeFilter("ALL");
@@ -234,7 +240,15 @@ export default function RecentTransactions({
         </div>
 
         {/* Row 2: Filters & Sort Grid */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+          <div className="relative">
+            <select aria-label="Lọc theo nhóm" value={selectedGroupId || ""} onChange={(e) => onSelectGroup?.(e.target.value || null)}
+              className="w-full appearance-none text-xs bg-slate-50/80 border border-slate-200/90 rounded-xl pl-3 pr-8 py-2 text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20 cursor-pointer shadow-2xs">
+              <option value="">Tất cả nhóm</option>
+              {groups.map((group) => <option key={group.id} value={group.id}>{group.name}</option>)}
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
           {/* Status Filter */}
           <div className="relative">
             <select
@@ -396,6 +410,10 @@ export default function RecentTransactions({
                     <span>Chi tiết chia tiền ({tx.sharingMembers?.length || 0} người tham gia):</span>
                     <span className="text-slate-500 font-normal">Tổng hóa đơn: {formatVND(tx.totalAmount)}</span>
                   </div>
+                  {isPayer && (onEditTransaction || onDeleteTransaction) && <div className="flex gap-4 mb-3">
+                    {onEditTransaction && <button type="button" className="font-semibold text-indigo-700" onClick={() => onEditTransaction(tx)}>Sửa hóa đơn</button>}
+                    {onDeleteTransaction && <button type="button" className="font-semibold text-rose-700" onClick={() => onDeleteTransaction(tx)}>Xóa hóa đơn</button>}
+                  </div>}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                     {tx.sharingMembers?.map((m, idx) => (
                       <div

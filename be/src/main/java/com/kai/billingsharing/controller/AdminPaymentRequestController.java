@@ -38,6 +38,13 @@ public class AdminPaymentRequestController {
         return service.detail(id);
     }
 
+    public record StatusRequest(PaymentRequestStatus status, @Size(max = 1000) String reason) {}
+
+    @PutMapping("/{id}/status")
+    public AdminPaymentRequestService.Row changeStatus(@PathVariable UUID id, @jakarta.validation.Valid @RequestBody StatusRequest request) {
+        return service.changeStatus(id, request.status(), request.reason());
+    }
+
     @PostMapping("/{id}/complete")
     public AdminPaymentRequestService.Row complete(@PathVariable UUID id, @RequestBody ReasonRequest request) {
         return service.complete(id, request.reason());

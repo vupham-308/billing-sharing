@@ -20,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -69,7 +70,7 @@ class AdminOperationsJpaTest {
         audit = new AdminAuditService(auditLogs);
         txService = new AdminTransactionService(transactions, shares, requests, members, users, audit);
         reconciliation = new AdminReconciliationService(shares, transactions, requests, periods, members, users, txService, audit);
-        adminRequests = new AdminPaymentRequestService(requests, transactions, shares, payments, audit, users, outbox, email);
+        adminRequests = new AdminPaymentRequestService(requests, transactions, shares, payments, audit, members, users, outbox, email);
         statements = new AdminStatementService(groups, periods, requests, settlement, payments, transactionManager, em, audit);
         adminUsers = new AdminUserService(users, members, paymentInfos, txService, audit);
         admin = user("Admin", 0L);
@@ -237,6 +238,59 @@ class AdminOperationsJpaTest {
         assertFalse(adminUsers.setActive(b.getId(), false, WHY).isActive());
         assertThrows(AppException.class, () -> adminUsers.setActive(admin.getId(), false, WHY));
         assertEquals("USER_LOCK", auditLogs.findAll().get(0).getAction());
+    }
+
+    @Test
+    void adminCanReopenCompletedNettingRequestAndCompleteAgain() {
+        User a = user("Thanh", -100L), b = user("Minh", 40L), c = user("Kai", 60L);
+        Group group = group(c);
+        invoice(group, b, a, 100L);
+        invoice(group, c, b, 60L);
+        reload();
+        var pending = settle(group.getId());
+        for (var request : pending) adminRequests.complete(request.getId(), WHY);
+        reload();
+        UUID id = pending.get(0).getId();
+        adminRequests.changeStatus(id, PaymentRequestStatus.PENDING, WHY);
+        reload();
+        assertEquals(PaymentRequestStatus.PENDING, requests.findById(id).orElseThrow().getStatus());
+        assertTrue(reconciliation.report().balanceIssues().isEmpty());
+        adminRequests.changeStatus(id, PaymentRequestStatus.COMPLETED, WHY);
+        reload();
+        assertTrue(reconciliation.report().balanceIssues().isEmpty());
+        assertEquals(PaymentRequestStatus.COMPLETED, requests.findById(id).orElseThrow().getStatus());
+    }
+
+    @Test
+    void emailSettingsAreLeaderOnlyAndPersistPerGroup() {
+        User leader = user("Leader", 0L), member = user("Member", 0L);
+        Group group = group(leader);
+        var service = new GroupService(groups, members, users, requests, shares);
+        assertThrows(AppException.class, () -> service.updateEmailSettings(group.getId(),
+                Set.of(com.kai.billingsharing.entity.enums.EmailType.STATEMENT), new com.kai.billingsharing.security.CustomUserDetails(member)));
+        service.updateEmailSettings(group.getId(), Set.of(com.kai.billingsharing.entity.enums.EmailType.STATEMENT),
+                new com.kai.billingsharing.security.CustomUserDetails(leader));
+        reload();
+        assertFalse(groups.findById(group.getId()).orElseThrow().allowsEmail(com.kai.billingsharing.entity.enums.EmailType.STATEMENT));
+        assertTrue(groups.findById(group.getId()).orElseThrow().allowsEmail(com.kai.billingsharing.entity.enums.EmailType.DEBT_REMINDER));
+    }
+
+    @Test
+    void softDeleteRequiresLeaderAndSettledDebtsAndPreservesData() {
+        User leader = user("Leader", 0L), member = user("Member", 0L);
+        Group group = group(leader);
+        UUID shareId = invoice(group, leader, member, 10L);
+        var service = new GroupService(groups, members, users, requests, shares);
+        var leaderDetails = new com.kai.billingsharing.security.CustomUserDetails(leader);
+        assertThrows(AppException.class, () -> service.deleteGroup(group.getId(), new com.kai.billingsharing.security.CustomUserDetails(member)));
+        assertThrows(AppException.class, () -> service.deleteGroup(group.getId(), leaderDetails));
+        var share = shares.findById(shareId).orElseThrow();
+        share.setIsPaid(true); shares.save(share);
+        service.deleteGroup(group.getId(), leaderDetails);
+        reload();
+        assertNotNull(groups.findById(group.getId()).orElseThrow().getDeletedAt());
+        assertTrue(shares.existsById(shareId));
+        assertThrows(AppException.class, () -> service.getGroupDetail(group.getId(), leaderDetails));
     }
 
     private List<PaymentRequest> settle(UUID groupId) {

@@ -44,9 +44,23 @@ public class Group {
         return !Boolean.FALSE.equals(autoSettleMonthly);
     }
 
+    @ElementCollection(fetch = FetchType.EAGER)
+    @CollectionTable(name = "group_disabled_email_types", joinColumns = @JoinColumn(name = "group_id"))
+    @Column(name = "email_type", nullable = false)
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private java.util.Set<com.kai.billingsharing.entity.enums.EmailType> disabledEmailTypes = new java.util.HashSet<>();
+
+    public boolean allowsEmail(com.kai.billingsharing.entity.enums.EmailType type) {
+        return deletedAt == null && (disabledEmailTypes == null || !disabledEmailTypes.contains(type));
+    }
+
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "created_by_id", nullable = false)
     private User createdBy;
+
+    @Column(name = "deleted_at")
+    private LocalDateTime deletedAt;
 
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
