@@ -11,7 +11,7 @@ const types = {
   PAYMENT_CANCELLED: "Yêu cầu thanh toán bị hủy",
 };
 
-export default function GroupEmailSettings({ group }) {
+export default function GroupEmailSettings({ group, embedded = false, onSaved }) {
   const [open, setOpen] = useState(false);
   const [disabled, setDisabled] = useState(group.disabledEmailTypes || []);
   const [busy, setBusy] = useState(false);
@@ -21,13 +21,14 @@ export default function GroupEmailSettings({ group }) {
     try {
       const updated = await groupApi.updateEmailSettings(group.id, { disabledEmailTypes: disabled });
       setDisabled(updated.disabledEmailTypes || []);
+      onSaved?.({ disabledEmailTypes: updated.disabledEmailTypes || [] });
       setMessage("Đã lưu cài đặt email.");
     } catch (error) { setMessage(error.response?.data?.message || "Không thể lưu cài đặt email."); }
     finally { setBusy(false); }
   }
   return <div onClick={(e) => e.stopPropagation()} className="mt-3 border-t border-slate-100 pt-3">
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-xs font-semibold text-indigo-700">Cài đặt email</button>
-    {open && <div className="mt-3 space-y-3 text-sm">
+    {!embedded && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="text-xs font-semibold text-indigo-700">Cài đặt email</button>}
+    {(embedded || open) && <div className="mt-3 space-y-3 text-sm">
       <p className="text-xs text-slate-500">Áp dụng cho email mới của tất cả thành viên trong nhóm. Email đã xếp hàng vẫn có thể được gửi. Thông báo hóa đơn mới hiện đang tạm dừng trên hệ thống.</p>
       {Object.entries(types).map(([type, label]) => <label key={type} className="flex items-center justify-between gap-3">
         <span>{label}</span><input type="checkbox" checked={!disabled.includes(type)} disabled={busy}

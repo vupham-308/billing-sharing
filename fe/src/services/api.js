@@ -76,6 +76,8 @@ export const bankApi = {
 };
 
 export const groupApi = {
+  rename: (id, name) => api.patch(`/groups/${id}/name`, { name }).then((res) => res.data),
+  removeMember: (id, userId) => api.delete(`/groups/${id}/members/${userId}`),
   deleteGroup: (id) => api.delete(`/groups/${id}`),
   getGroups: () => read("/groups"),
   getGroup: (id) => read(`/groups/${id}`),

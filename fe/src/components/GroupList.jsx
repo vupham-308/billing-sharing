@@ -1,5 +1,4 @@
 import React from "react";
-import GroupEmailSettings from "./GroupEmailSettings";
 import { Users, Calendar, Plus, FolderKanban, CheckCircle2, FileText, Settings2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatVND } from "../utils/formatters";
@@ -11,10 +10,9 @@ export default function GroupList({
   onOpenCreateGroup,
   onOpenCreateModal,
   currentUser,
-  onAddMember,
   onDeleteGroup,
   onSettleEarly,
-  onEditSettlement,
+  onGroupSettings,
   settlingGroupId,
 }) {
   const handleOpenCreate = onOpenCreateGroup || onOpenCreateModal;
@@ -163,8 +161,6 @@ export default function GroupList({
                 )}
               </div>
 
-              {group.createdById === currentUser?.id && <GroupEmailSettings group={group} />}
-
               <div className="mt-3.5 pt-3 border-t border-slate-100/80 flex flex-wrap items-center justify-between gap-2">
                 <Link
                   to={`/groups/${group.id}/statements`}
@@ -176,29 +172,17 @@ export default function GroupList({
                 </Link>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {onAddMember && (currentUser?.role === "ADMIN" || group.createdById === currentUser?.id) && (
-                    <button
-                      type="button"
-                      className="inline-flex items-center gap-1 text-xs font-semibold text-indigo-600 hover:text-indigo-700 bg-indigo-50/80 hover:bg-indigo-100 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        onAddMember(group);
-                      }}
-                    >
-                      <span>+ Thêm thành viên bằng email</span>
-                    </button>
-                  )}
-                  {onEditSettlement && group.createdById === currentUser?.id && (
+                  {onGroupSettings && (group.createdById === currentUser?.id || currentUser?.role === "ADMIN") && (
                     <button
                       type="button"
                       className="inline-flex items-center gap-1 text-xs font-semibold text-slate-700 hover:text-indigo-700 bg-slate-100 hover:bg-indigo-50 border border-slate-200/80 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer"
                       onClick={(event) => {
                         event.stopPropagation();
-                        onEditSettlement(group);
+                        onGroupSettings(group);
                       }}
                     >
                       <Settings2 className="w-3.5 h-3.5 text-slate-500" />
-                      <span>Cài đặt tất toán</span>
+                      <span>Cài đặt</span>
                     </button>
                   )}
                   {onDeleteGroup && group.createdById === currentUser?.id && <button type="button"

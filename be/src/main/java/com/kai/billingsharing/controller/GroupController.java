@@ -43,6 +43,22 @@ public class GroupController {
         return ResponseEntity.noContent().build();
     }
 
+    public record RenameGroupRequest(@jakarta.validation.constraints.NotBlank
+                                     @jakarta.validation.constraints.Size(max = 255) String name) {}
+
+    @PatchMapping("/{groupId}/name")
+    public GroupResponse renameGroup(@PathVariable UUID groupId, @Valid @RequestBody RenameGroupRequest request,
+                                     @AuthenticationPrincipal CustomUserDetails user) {
+        return groupService.renameGroup(groupId, request.name(), user);
+    }
+
+    @DeleteMapping("/{groupId}/members/{userId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeMember(@PathVariable UUID groupId, @PathVariable UUID userId,
+                             @AuthenticationPrincipal CustomUserDetails user) {
+        groupService.removeMember(groupId, userId, user);
+    }
+
     @PostMapping("/{groupId}/members")
     public ResponseEntity<GroupMemberResponse> addMember(
             @PathVariable UUID groupId,

@@ -15,7 +15,7 @@ import CreateGroupModal from "../components/modals/CreateGroupModal";
 import VietQrModal from "../components/modals/VietQrModal";
 import PaymentInfoModal from "../components/modals/PaymentInfoModal";
 import AuthCard from "../components/auth/AuthCard";
-import AddGroupMemberModal from "../components/modals/AddGroupMemberModal";
+import GroupSettingsModal from "../components/modals/GroupSettingsModal";
 
 import { useAuth } from "../context/AuthContext";
 import {
@@ -33,12 +33,12 @@ export default function Dashboard() {
   const [transactionRevision, setTransactionRevision] = useState(0);
   const [transactionError, setTransactionError] = useState("");
   const [transactionsLoading, setTransactionsLoading] = useState(false);
-  const [memberGroup, setMemberGroup] = useState(null);
-  const [editingSettlementGroup, setEditingSettlementGroup] = useState(null);
+  const [settingsGroupId, setSettingsGroupId] = useState(null);
   const [settlingGroupId, setSettlingGroupId] = useState(null);
 
   // State
   const [groups, setGroups] = useState([]);
+  const settingsGroup = groups.find((group) => group.id === settingsGroupId);
   const [selectedGroupId, setSelectedGroupId] = useState(null);
   const [editingTransactionId, setEditingTransactionId] = useState(null);
   const [transactions, setTransactions] = useState([]);
@@ -195,7 +195,7 @@ export default function Dashboard() {
       setCredits([]);
       setPaymentInfo(null);
       setSelectedGroupId(null);
-      setMemberGroup(null);
+      setSettingsGroupId(null);
     }
     return () => { dashboardRequest.current++; };
   }, [userId, loadDashboardData]);
@@ -284,9 +284,9 @@ export default function Dashboard() {
   };
 
   const handleUpdateSettlementSettings = async (formData) => {
-    if (!editingSettlementGroup) return;
+    if (!settingsGroup) return;
     try {
-      const updated = await groupApi.updateSettlementSettings(editingSettlementGroup.id, formData);
+      const updated = await groupApi.updateSettlementSettings(settingsGroup.id, formData);
       setGroups((prev) =>
         prev.map((group) =>
           group.id === updated.id
@@ -306,7 +306,7 @@ export default function Dashboard() {
     } catch (err) {
       const msg = err.response?.data?.message || err.message || "Không thể cập nhật cài đặt tất toán";
       showToast(msg);
-      throw err;
+      throw new Error(msg);
     }
   };
 
@@ -533,8 +533,7 @@ export default function Dashboard() {
                   showToast("Đã xóa nhóm.");
                 } catch (error) { showToast(error.response?.data?.message || "Không thể xóa nhóm."); }
               }}
-              onAddMember={setMemberGroup}
-              onEditSettlement={setEditingSettlementGroup}
+              onGroupSettings={(group) => setSettingsGroupId(group.id)}
               onSettleEarly={handleSettleEarly}
               settlingGroupId={settlingGroupId}
             />
@@ -589,14 +588,12 @@ export default function Dashboard() {
           Promise.all([loadDashboardData(), refreshUser()]).catch(() => showToast("Đã lưu hóa đơn. Vui lòng làm mới để tải lại số dư."));
           showToast("Đã lưu hóa đơn và tính lại số dư.");
         }} />}
-      {memberGroup && <AddGroupMemberModal
-        key={memberGroup.id}
-        group={memberGroup}
-        onClose={() => setMemberGroup(null)}
-        onMembersChanged={(groupId, members) => {
-          setGroups((previous) => previous.map((group) => group.id === groupId ? { ...group, members, memberCount: members.length } : group));
-        }}
-      />}
+      {settingsGroup && <GroupSettingsModal key={settingsGroup.id} group={settingsGroup}
+        isLeader={settingsGroup.createdById === user?.id}
+        onClose={() => setSettingsGroupId(null)}
+        onSaveSettlement={handleUpdateSettlementSettings}
+        onChanged={(changes) => setGroups((previous) => previous.map((group) =>
+          group.id === settingsGroup.id ? { ...group, ...changes } : group))} />}
       <CreateTransactionModal
         isOpen={isTxModalOpen}
         onClose={() => setIsTxModalOpen(false)}
@@ -606,15 +603,7 @@ export default function Dashboard() {
         currentUserId={user?.id}
       />
 
-      <CreateGroupModal
-        isOpen={isGroupModalOpen || Boolean(editingSettlementGroup)}
-        editingGroup={editingSettlementGroup}
-        onClose={() => {
-          setIsGroupModalOpen(false);
-          setEditingSettlementGroup(null);
-        }}
-        onSubmit={editingSettlementGroup ? handleUpdateSettlementSettings : handleCreateGroup}
-      />
+      <CreateGroupModal isOpen={isGroupModalOpen} onClose={() => setIsGroupModalOpen(false)} onSubmit={handleCreateGroup} />
 
       <VietQrModal
         isOpen={isQrModalOpen}

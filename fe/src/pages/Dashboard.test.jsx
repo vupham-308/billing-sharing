@@ -6,13 +6,13 @@ import { MemoryRouter } from "react-router-dom";
 import Dashboard from "./Dashboard";
 
 const mocks = vi.hoisted(() => ({
-  groups: vi.fn(), transactions: vi.fn(), members: vi.fn(), addMember: vi.fn(), deleteGroup: vi.fn(),
+  groups: vi.fn(), transactions: vi.fn(), members: vi.fn(), addMember: vi.fn(), deleteGroup: vi.fn(), rename: vi.fn(), removeMember: vi.fn(),
   debts: vi.fn(), credits: vi.fn(), info: vi.fn(),
   user: { id: "u1", fullName: "An", role: "USER" },
 }));
 vi.mock("../context/AuthContext", () => ({ useAuth: () => ({ user: { ...mocks.user }, isLoading: false, refreshUser: vi.fn() }) }));
 vi.mock("../services/api", () => ({
-  groupApi: { getGroups: mocks.groups, getGroupTransactions: mocks.transactions, getMembers: mocks.members, addMember: mocks.addMember, deleteGroup: mocks.deleteGroup },
+  groupApi: { getGroups: mocks.groups, getGroupTransactions: mocks.transactions, getMembers: mocks.members, addMember: mocks.addMember, deleteGroup: mocks.deleteGroup, rename: mocks.rename, removeMember: mocks.removeMember },
   paymentRequestApi: { getMyDebts: mocks.debts, getMyCredits: mocks.credits },
   paymentInfoApi: { getMyInfo: mocks.info }, transactionApi: {},
 }));
@@ -61,9 +61,10 @@ test("all groups stays selected and group switching does not reload dashboard or
 test("creator adds an existing account by normalized email and updates member count", async () => {
   mocks.addMember.mockResolvedValue({ userId: "u3", fullName: "Bình", email: "binh@example.com" });
   render(app());
-  const buttons = await screen.findAllByRole("button", { name: "+ Thêm thành viên bằng email" });
+  const buttons = await screen.findAllByRole("button", { name: "Cài đặt" });
   expect(buttons).toHaveLength(1);
   fireEvent.click(buttons[0]);
+  fireEvent.click(screen.getByRole("button", { name: "Thành viên" }));
   await screen.findByText("an@example.com");
   fireEvent.change(screen.getByLabelText("Email thành viên mới"), { target: { value: "BINH@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Thêm thành viên", exact: true }));
@@ -76,7 +77,8 @@ test("creator adds an existing account by normalized email and updates member co
 test("duplicate member error is displayed without closing the form", async () => {
   mocks.addMember.mockRejectedValue({ response: { data: { message: "Người dùng này đã là thành viên trong nhóm" } } });
   render(app());
-  fireEvent.click(await screen.findByRole("button", { name: "+ Thêm thành viên bằng email" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Cài đặt" }));
+  fireEvent.click(screen.getByRole("button", { name: "Thành viên" }));
   await screen.findByText("an@example.com");
   fireEvent.change(screen.getByLabelText("Email thành viên mới"), { target: { value: "an@example.com" } });
   fireEvent.click(screen.getByRole("button", { name: "Thêm thành viên", exact: true }));
@@ -117,4 +119,29 @@ test("group deletion waits for popup confirmation and cancel leaves the group in
   fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xóa nhóm" }));
   await waitFor(() => expect(mocks.deleteGroup).toHaveBeenCalledWith("g1"));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Nhóm Một", exact: true })).toBeNull());
+});
+
+test("group settings renames the group and removes a member only after confirmation", async () => {
+  mocks.rename.mockResolvedValue({ name: "Tên mới" });
+  mocks.removeMember.mockResolvedValue(undefined);
+  mocks.members.mockResolvedValue([
+    { userId: "u1", fullName: "An", balance: 0 },
+    { userId: "u3", fullName: "Bình", balance: 0 },
+  ]);
+  render(app());
+  fireEvent.click(await screen.findByRole("button", { name: "Cài đặt" }));
+  const dialog = screen.getByRole("dialog");
+  fireEvent.change(within(dialog).getByLabelText("Tên nhóm"), { target: { value: "Tên mới" } });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Lưu tên nhóm" }));
+  expect(await within(dialog).findByText("Đã đổi tên nhóm.")).toBeTruthy();
+  expect(mocks.rename).toHaveBeenCalledWith("g1", "Tên mới");
+  expect(screen.getByRole("button", { name: "Tên mới", exact: true })).toBeTruthy();
+
+  fireEvent.click(within(dialog).getByRole("button", { name: "Thành viên" }));
+  fireEvent.click(await within(dialog).findByRole("button", { name: "Xóa Bình khỏi nhóm" }));
+  expect(mocks.removeMember).not.toHaveBeenCalled();
+  fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Xóa thành viên" }));
+  await within(dialog).findByText("Đã xóa Bình khỏi nhóm.");
+  expect(mocks.removeMember).toHaveBeenCalledWith("g1", "u3");
+  expect(within(dialog).queryByRole("button", { name: "Xóa Bình khỏi nhóm" })).toBeNull();
 });

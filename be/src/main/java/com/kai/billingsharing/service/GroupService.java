@@ -10,6 +10,7 @@ import com.kai.billingsharing.dto.response.UserResponse;
 import com.kai.billingsharing.entity.Group;
 import com.kai.billingsharing.entity.GroupMember;
 import com.kai.billingsharing.entity.User;
+import com.kai.billingsharing.entity.TransactionSharingMember;
 import com.kai.billingsharing.entity.enums.Role;
 import com.kai.billingsharing.exception.AppException;
 import com.kai.billingsharing.repository.GroupMemberRepository;
@@ -145,6 +146,52 @@ public class GroupService {
             throw new AppException("Chỉ có thể xóa nhóm khi đã hoàn tất mọi thanh toán và không còn công nợ", HttpStatus.CONFLICT);
         group.setDeletedAt(java.time.LocalDateTime.now());
         groupRepository.save(group);
+    }
+
+    @Transactional
+    public GroupResponse renameGroup(UUID groupId, String name, CustomUserDetails user) {
+        Group group = requireGroupLeader(groupId, user);
+        group.setName(name.trim());
+        return buildGroupResponse(groupRepository.save(group), user.getId());
+    }
+
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.SERIALIZABLE)
+    public void removeMember(UUID groupId, UUID userId, CustomUserDetails user) {
+        Group group = requireGroupLeader(groupId, user);
+        if (group.getCreatedBy().getId().equals(userId)) {
+            throw new AppException("Không thể xóa trưởng nhóm khỏi nhóm", HttpStatus.CONFLICT);
+        }
+        GroupMember member = groupMemberRepository.findByGroupIdAndUserId(groupId, userId)
+                .orElseThrow(() -> new AppException("Thành viên không thuộc nhóm", HttpStatus.NOT_FOUND));
+        boolean hasOutstandingShares = transactionShares.findByTransactionGroupIdAndIsPaidFalse(groupId).stream()
+                .anyMatch(share -> {
+                    UUID payerId = share.getTransaction().getPayer().getId();
+                    UUID debtorId = share.getUser().getId();
+                    return !payerId.equals(debtorId) && (userId.equals(payerId) || userId.equals(debtorId));
+                });
+        boolean hasPendingPayments = paymentRequests.findActiveRequestsByGroupId(groupId, List.of(
+                        com.kai.billingsharing.entity.enums.PaymentRequestStatus.PENDING,
+                        com.kai.billingsharing.entity.enums.PaymentRequestStatus.WAITING_APPROVE)).stream()
+                .anyMatch(request -> userId.equals(request.getDebtor().getId()) || userId.equals(request.getCreditor().getId())
+                        || request.getSharingMembers().stream().anyMatch(share -> involvesUser(share, userId))
+                        || (request.getSharingMember() != null && involvesUser(request.getSharingMember(), userId)));
+        if ((member.getBalance() != null && member.getBalance() != 0) || hasOutstandingShares || hasPendingPayments) {
+            throw new AppException("Thành viên vẫn còn công nợ hoặc thanh toán đang chờ trong nhóm", HttpStatus.CONFLICT);
+        }
+        groupMemberRepository.delete(member);
+    }
+
+    private boolean involvesUser(TransactionSharingMember share, UUID userId) {
+        return userId.equals(share.getUser().getId()) || userId.equals(share.getTransaction().getPayer().getId());
+    }
+
+    private Group requireGroupLeader(UUID groupId, CustomUserDetails user) {
+        Group group = groupRepository.findById(groupId).filter(g -> g.getDeletedAt() == null)
+                .orElseThrow(() -> new AppException("Nhóm không tồn tại", HttpStatus.NOT_FOUND));
+        if (!group.getCreatedBy().getId().equals(user.getId())) {
+            throw new AppException("Chỉ trưởng nhóm mới có quyền thực hiện thao tác này", HttpStatus.FORBIDDEN);
+        }
+        return group;
     }
 
     private List<Integer> resolveSummaryDays(List<Integer> requestedDays, boolean autoSettle, List<Integer> fallbackDays) {

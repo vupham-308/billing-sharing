@@ -260,4 +260,41 @@ class GroupServiceTest {
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
         verify(groupRepository, never()).save(any());
     }
+
+    @Mock
+    private com.kai.billingsharing.repository.PaymentRequestRepository paymentRequests;
+    @Mock
+    private com.kai.billingsharing.repository.TransactionSharingMemberRepository transactionShares;
+
+    @Test
+    void leaderCanRemoveSettledMemberButCannotRemoveMemberWithDebt() {
+        UUID groupId = UUID.randomUUID();
+        Group group = Group.builder().id(groupId).createdBy(adminUser).build();
+        GroupMember member = GroupMember.builder().group(group).user(normalUser).balance(-500L).build();
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        when(groupMemberRepository.findByGroupIdAndUserId(groupId, normalUser.getId())).thenReturn(Optional.of(member));
+        when(paymentRequests.findActiveRequestsByGroupId(eq(groupId), anyList())).thenReturn(List.of());
+        when(transactionShares.findByTransactionGroupIdAndIsPaidFalse(groupId)).thenReturn(List.of());
+
+        assertEquals(HttpStatus.CONFLICT, assertThrows(AppException.class,
+                () -> groupService.removeMember(groupId, normalUser.getId(), adminUserDetails)).getStatus());
+        verify(groupMemberRepository, never()).delete(any());
+
+        member.setBalance(0L);
+        groupService.removeMember(groupId, normalUser.getId(), adminUserDetails);
+        verify(groupMemberRepository).delete(member);
+    }
+
+    @Test
+    void memberCannotRenameGroupOrRemoveItsLeader() {
+        UUID groupId = UUID.randomUUID();
+        Group group = Group.builder().id(groupId).name("Nhóm mẫu").createdBy(adminUser).build();
+        when(groupRepository.findById(groupId)).thenReturn(Optional.of(group));
+        var member = new CustomUserDetails(normalUser);
+        assertEquals(HttpStatus.FORBIDDEN, assertThrows(AppException.class,
+                () -> groupService.renameGroup(groupId, "Tên mới", member)).getStatus());
+        assertEquals(HttpStatus.CONFLICT, assertThrows(AppException.class,
+                () -> groupService.removeMember(groupId, adminUser.getId(), adminUserDetails)).getStatus());
+        assertEquals("Nhóm mẫu", group.getName());
+    }
 }
