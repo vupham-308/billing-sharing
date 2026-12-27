@@ -56,6 +56,10 @@ public class PaymentInfo {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    public boolean hasSepayApiKey() {
+        return sepayApiKey != null && !sepayApiKey.isBlank();
+    }
+
     public String buildQrUrl(Long amount, String description) {
         StringBuilder url = new StringBuilder("https://vietqr.app/img");
         url.append("?acc=").append(accountNumber);

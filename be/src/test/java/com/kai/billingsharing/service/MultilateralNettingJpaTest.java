@@ -1,13 +1,16 @@
 package com.kai.billingsharing.service;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.kai.billingsharing.entity.*;
 import com.kai.billingsharing.entity.enums.PaymentRequestStatus;
 import com.kai.billingsharing.entity.enums.Role;
 import com.kai.billingsharing.repository.*;
 import com.kai.billingsharing.security.CustomUserDetails;
 import jakarta.persistence.EntityManager;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 
@@ -131,6 +134,68 @@ class MultilateralNettingJpaTest {
         settlement.processSummaryForGroup(groups.findById(groupId).orElseThrow(), at);
         reload();
         return requests.findByTransactionGroupIdAndStatusIn(groupId, List.of(PaymentRequestStatus.PENDING));
+    }
+
+    @Test
+    void statementAndQrIncludeTransferCodeOnlyForCreditorsWithSepay() throws Exception {
+        EmailService email = mock(EmailService.class);
+        when(email.getDashboardUrl()).thenReturn("https://test.example");
+        EmailOutboxService outbox = mock(EmailOutboxService.class);
+        payments = new PaymentRequestService(requests, paymentInfos, shares, transactions, members, users, outbox, email);
+        settlement = new ScheduledTaskService(groups, shares, requests, paymentInfos, periods, outbox, email,
+                tokens, payments, Clock.systemUTC());
+
+        User debtor = user("Debtor", -60000L);
+        User sepayCreditor = user("Sepay", 10000L);
+        User manualCreditor = user("Manual", 20000L);
+        User creditorWithoutBank = user("NoBank", 30000L);
+        paymentInfos.save(PaymentInfo.builder().user(debtor).bankCode("TCB").accountNumber("100")
+                .accountHolderName("Đỗ An").sepayApiKey("debtor-key").build());
+        paymentInfos.save(PaymentInfo.builder().user(sepayCreditor).bankCode("TCB").accountNumber("101")
+                .accountHolderName("SEPAY").sepayApiKey("creditor-key").build());
+        paymentInfos.save(PaymentInfo.builder().user(manualCreditor).bankCode("TCB").accountNumber("102")
+                .accountHolderName("MANUAL").sepayApiKey(" ").build());
+        Group group = groups.save(Group.builder().name("Statement").createdBy(debtor).build());
+        invoice(group, sepayCreditor, debtor, 10000L);
+        invoice(group, manualCreditor, debtor, 20000L);
+        invoice(group, creditorWithoutBank, debtor, 30000L);
+        reload();
+
+        List<PaymentRequest> pending = settle(group.getId(), LocalDateTime.now());
+        PaymentRequest sepay = request(pending, debtor.getId(), sepayCreditor.getId());
+        PaymentRequest manual = request(pending, debtor.getId(), manualCreditor.getId());
+        String sepayDescription = sepay.getIdentify() + " DO AN chuyen tien";
+        assertTrue(sepay.getIdentify().matches("SEVQR\\d{5}"));
+        assertEquals(sepayDescription, sepay.getNote());
+        assertEquals("DO AN chuyen tien", manual.getNote());
+        assertEquals("DO AN chuyen tien", request(pending, debtor.getId(), creditorWithoutBank.getId()).getNote());
+
+        var mapper = new ObjectMapper();
+        var snapshot = mapper.readTree(periods.findByGroupIdOrderByPeriodNumberDesc(group.getId()).get(0).getSnapshotJson());
+        assertEquals(3, snapshot.path("items").size());
+        for (var item : snapshot.path("items")) {
+            boolean hasSepay = item.path("creditorId").asText().equals(sepayCreditor.getId().toString());
+            assertEquals(hasSepay ? sepayDescription : "DO AN chuyen tien", item.path("description").asText());
+            assertEquals(hasSepay ? sepay.getIdentify() : null, item.path("identify").textValue());
+        }
+        var emailRows = ArgumentCaptor.forClass(String.class);
+        verify(email).buildStatementHtml(eq(debtor.getFullName()), eq(group.getName()), anyString(), eq(60000L),
+                emailRows.capture(), anyString(), anyString());
+        assertTrue(emailRows.getValue().contains("acc=101&bank=TCB&amount=10000&des=" + sepay.getIdentify() + "+DO+AN+chuyen+tien"));
+        assertTrue(emailRows.getValue().contains("acc=102&bank=TCB&amount=20000&des=DO+AN+chuyen+tien"));
+
+        // A request created before this rule may still carry a code in its saved note.
+        manual.setNote(manual.getIdentify() + " DO AN chuyen tien");
+        reload();
+        var currentUser = new CustomUserDetails(debtor);
+        var manualDetail = payments.getPaymentRequestDetail(manual.getId(), currentUser);
+        assertNull(manualDetail.getIdentify());
+        assertEquals("DO AN chuyen tien", manualDetail.getNote());
+        var manualQr = payments.getPaymentQr(manual.getId(), currentUser);
+        assertNull(manualQr.getIdentify());
+        assertEquals("DO AN chuyen tien", manualQr.getDescription());
+        assertTrue(manualQr.getQrUrl().contains("&des=DO+AN+chuyen+tien"));
+        assertEquals(sepayDescription, payments.getPaymentQr(sepay.getId(), currentUser).getDescription());
     }
 
     private PaymentRequest request(List<PaymentRequest> pending, UUID debtorId, UUID creditorId) {

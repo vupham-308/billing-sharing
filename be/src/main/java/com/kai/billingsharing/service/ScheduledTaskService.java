@@ -10,7 +10,6 @@ import com.kai.billingsharing.dto.response.PaymentRequestItemResponse;
 import com.kai.billingsharing.exception.AppException;
 import com.kai.billingsharing.security.CustomUserDetails;
 import com.kai.billingsharing.repository.*;
-import com.kai.billingsharing.util.PaymentDescriptionUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -554,10 +553,6 @@ public class ScheduledTaskService {
                 log.error("Lỗi serialize breakdownJson: {}", e.getMessage());
             }
 
-            String identify = paymentRequestService.generateUniqueIdentify();
-            String debtorBankName = paymentRequestService.resolveDebtorName(debtor);
-            String note = PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(identify, debtorBankName);
-
             List<TransactionSharingMember> allShares = new ArrayList<>();
             allShares.addAll(edge.debtShares);
             allShares.addAll(edge.nettedShares);
@@ -577,8 +572,7 @@ public class ScheduledTaskService {
                     .nettedAmount(nettedCredit)
                     .breakdownJson(breakdownJson)
                     .status(PaymentRequestStatus.PENDING)
-                    .identify(identify)
-                    .note(note)
+                    .identify(paymentRequestService.generateUniqueIdentify())
                     .sharingMembers(allShares)
                     .transaction(primaryTx)
                     .sharingMember(primaryShare)
@@ -624,6 +618,7 @@ public class ScheduledTaskService {
 
         // 4. Tạo Snapshot JSON lưu trữ bất biến lịch sử kỳ sao kê
         List<Map<String, Object>> snapshotItems = new ArrayList<>();
+        Map<UUID, Optional<PaymentInfo>> creditorPaymentInfos = new HashMap<>();
         long totalPendingAmount = 0L;
 
         for (PaymentRequest pr : activeRequests) {
@@ -631,7 +626,9 @@ public class ScheduledTaskService {
                 totalPendingAmount += pr.getAmount();
             }
             User creditor = pr.getCreditor();
-            PaymentInfo paymentInfo = paymentInfoRepository.findByUserId(creditor.getId()).orElse(null);
+            PaymentInfo paymentInfo = creditorPaymentInfos
+                    .computeIfAbsent(creditor.getId(), paymentInfoRepository::findByUserId).orElse(null);
+            String description = paymentRequestService.refreshTransferDescription(pr, paymentInfo);
 
             PaymentRequestBreakdownResponse br = paymentRequestService.parseBreakdownJson(pr.getBreakdownJson());
             String txTitle = br != null && br.getPeriodTitle() != null && !br.getPeriodTitle().isBlank()
@@ -651,12 +648,12 @@ public class ScheduledTaskService {
             item.put("nettedAmount", pr.getNettedAmount());
             item.put("breakdown", pr.getBreakdownJson());
             item.put("status", pr.getStatus().name());
-            item.put("identify", pr.getIdentify());
+            item.put("identify", paymentRequestService.transferIdentify(pr, paymentInfo));
             item.put("bankCode", paymentInfo != null ? paymentInfo.getBankCode() : null);
             item.put("bankName", paymentInfo != null ? paymentInfo.getBankName() : null);
             item.put("accountNumber", paymentInfo != null ? paymentInfo.getAccountNumber() : null);
             item.put("accountHolderName", paymentInfo != null ? paymentInfo.getAccountHolderName() : null);
-            item.put("description", pr.getNote() != null ? pr.getNote() : PaymentDescriptionUtil.buildPaymentDescription(pr.getDebtor().getFullName()));
+            item.put("description", description);
             snapshotItems.add(item);
         }
 
@@ -712,20 +709,7 @@ public class ScheduledTaskService {
 
             for (PaymentRequest pr : requests) {
                 User creditor = pr.getCreditor();
-                PaymentInfo paymentInfo = paymentInfoRepository.findByUserId(creditor.getId()).orElse(null);
-                String debtorBankName = paymentRequestService.resolveDebtorName(debtor);
-                if (pr.getIdentify() == null || pr.getIdentify().isBlank()) {
-                    String identify = paymentRequestService.generateUniqueIdentify();
-                    pr.setIdentify(identify);
-                    pr.setNote(PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(identify, debtorBankName));
-                    pr = paymentRequestRepository.save(pr);
-                } else if (pr.getStatus() == PaymentRequestStatus.PENDING) {
-                    String expectedNote = PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(pr.getIdentify(), debtorBankName);
-                    if (!expectedNote.equalsIgnoreCase(pr.getNote())) {
-                        pr.setNote(expectedNote);
-                        pr = paymentRequestRepository.save(pr);
-                    }
-                }
+                PaymentInfo paymentInfo = creditorPaymentInfos.get(creditor.getId()).orElse(null);
                 String cleanDesc = pr.getNote();
                 String actionUrl = emailService.getDashboardUrl() + "/payment-requests/" + pr.getId();
                 PaymentRequestBreakdownResponse br = paymentRequestService.parseBreakdownJson(pr.getBreakdownJson());
@@ -1115,9 +1099,7 @@ public class ScheduledTaskService {
                 }
 
                 PaymentInfo paymentInfo = paymentInfoRepository.findByUserId(creditor.getId()).orElse(null);
-                String cleanDesc = pr.getNote() != null && !pr.getNote().isBlank()
-                        ? pr.getNote()
-                        : PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(pr.getIdentify(), paymentRequestService.resolveDebtorName(debtor));
+                String cleanDesc = paymentRequestService.resolveTransferDescription(pr, paymentInfo);
                 String actionUrl = emailService.getDashboardUrl() + "/payment-requests/" + pr.getId();
 
                 String qrImgHtml = "";

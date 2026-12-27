@@ -110,25 +110,14 @@ public class PaymentRequestService {
             throw new AppException("Yêu cầu thanh toán đã bị hủy, không thể tạo mã QR", HttpStatus.CONFLICT);
         }
 
-        String debtorBankName = resolveDebtorName(request.getDebtor());
-        if (request.getIdentify() == null || request.getIdentify().isBlank()) {
-            String identify = generateUniqueIdentify();
-            request.setIdentify(identify);
-            request.setNote(PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(identify, debtorBankName));
-            request = paymentRequestRepository.save(request);
-        } else if (request.getStatus() == PaymentRequestStatus.PENDING) {
-            String expectedNote = PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(request.getIdentify(), debtorBankName);
-            if (!expectedNote.equalsIgnoreCase(request.getNote())) {
-                request.setNote(expectedNote);
-                request = paymentRequestRepository.save(request);
-            }
-        }
-
         User creditor = request.getCreditor();
         PaymentInfo paymentInfo = paymentInfoRepository.findByUserId(creditor.getId())
                 .orElseThrow(() -> new AppException("Người thụ hưởng (" + creditor.getFullName() + ") chưa thiết lập tài khoản ngân hàng để tạo mã QR", HttpStatus.BAD_REQUEST));
 
-        String qrUrl = paymentInfo.buildQrUrl(request.getAmount(), request.getNote());
+        String description = request.getStatus() == PaymentRequestStatus.PENDING || request.getStatus() == PaymentRequestStatus.WAITING_APPROVE
+                ? refreshTransferDescription(request, paymentInfo)
+                : resolveTransferDescription(request, paymentInfo);
+        String qrUrl = paymentInfo.buildQrUrl(request.getAmount(), description);
 
         PaymentRequestBreakdownResponse breakdown = parseBreakdownJson(request.getBreakdownJson());
         String transactionTitle = resolveTransactionTitle(request, breakdown);
@@ -138,7 +127,7 @@ public class PaymentRequestService {
 
         return PaymentQrResponse.builder()
                 .requestId(request.getId())
-                .identify(request.getIdentify())
+                .identify(transferIdentify(request, paymentInfo))
                 .amount(request.getAmount())
                 .originalAmount(request.getOriginalAmount())
                 .nettedAmount(request.getNettedAmount())
@@ -146,7 +135,7 @@ public class PaymentRequestService {
                 .bankCode(paymentInfo.getBankCode())
                 .accountNumber(paymentInfo.getAccountNumber())
                 .accountHolderName(paymentInfo.getAccountHolderName())
-                .description(request.getNote())
+                .description(description)
                 .qrUrl(qrUrl)
                 .status(request.getStatus())
                 .transactionTitle(transactionTitle)
@@ -412,9 +401,9 @@ public class PaymentRequestService {
                 .balance(creditor.getBalance())
                 .build();
 
-        String qrUrl = paymentInfoRepository.findByUserId(creditor.getId())
-                .map(info -> info.buildQrUrl(pr.getAmount(), pr.getNote()))
-                .orElse(null);
+        PaymentInfo paymentInfo = paymentInfoRepository.findByUserId(creditor.getId()).orElse(null);
+        String description = resolveTransferDescription(pr, paymentInfo);
+        String qrUrl = paymentInfo != null ? paymentInfo.buildQrUrl(pr.getAmount(), description) : null;
 
         PaymentRequestBreakdownResponse breakdown = parseBreakdownJson(pr.getBreakdownJson());
         UUID transactionId = pr.getTransaction() != null ? pr.getTransaction().getId() : null;
@@ -438,8 +427,8 @@ public class PaymentRequestService {
                 .nettedAmount(pr.getNettedAmount())
                 .breakdown(breakdown)
                 .status(pr.getStatus())
-                .identify(pr.getIdentify())
-                .note(pr.getNote())
+                .identify(transferIdentify(pr, paymentInfo))
+                .note(description)
                 .qrUrl(qrUrl)
                 .debtorConfirmedAt(pr.getDebtorConfirmedAt())
                 .completedAt(pr.getCompletedAt())
@@ -468,6 +457,35 @@ public class PaymentRequestService {
     }
 
     private static final Pattern PAYMENT_CODE_REGEX = Pattern.compile("(?:B)?((?:SEVQR|SHARE)\\d{5})", Pattern.CASE_INSENSITIVE);
+    private static final Pattern TRANSFER_CODE_PREFIX = Pattern.compile("^\\s*" + PAYMENT_CODE_REGEX.pattern() + "\\s+", PAYMENT_CODE_REGEX.flags());
+
+    String transferIdentify(PaymentRequest request, PaymentInfo creditorInfo) {
+        String identify = request.getIdentify();
+        return creditorInfo != null && creditorInfo.hasSepayApiKey() && identify != null && !identify.isBlank()
+                ? identify.trim()
+                : null;
+    }
+
+    String resolveTransferDescription(PaymentRequest request, PaymentInfo creditorInfo) {
+        String identify = transferIdentify(request, creditorInfo);
+        String note = request.getNote();
+        if (note == null || note.isBlank()) {
+            return PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(identify, resolveDebtorName(request.getDebtor()));
+        }
+        String plainNote = TRANSFER_CODE_PREFIX.matcher(note).replaceFirst("");
+        return identify == null ? plainNote : identify + " " + plainNote;
+    }
+
+    String refreshTransferDescription(PaymentRequest request, PaymentInfo creditorInfo) {
+        if (creditorInfo != null && creditorInfo.hasSepayApiKey() && transferIdentify(request, creditorInfo) == null) {
+            request.setIdentify(generateUniqueIdentify());
+        }
+        String description = request.getStatus() == PaymentRequestStatus.PENDING
+                ? PaymentDescriptionUtil.buildTransferDescriptionWithIdentify(transferIdentify(request, creditorInfo), resolveDebtorName(request.getDebtor()))
+                : resolveTransferDescription(request, creditorInfo);
+        request.setNote(description);
+        return description;
+    }
 
     public String extractIdentify(SepayWebhookPayload payload) {
         if (payload == null) {
@@ -550,7 +568,7 @@ public class PaymentRequestService {
         }
 
         PaymentInfo creditorInfo = paymentInfoRepository.findByUserId(request.getCreditor().getId()).orElse(null);
-        if (creditorInfo == null || creditorInfo.getSepayApiKey() == null || creditorInfo.getSepayApiKey().isBlank()) {
+        if (creditorInfo == null || !creditorInfo.hasSepayApiKey()) {
             log.warn("Chủ nợ {} chưa thiết lập SePay API Key", request.getCreditor().getFullName());
             return Map.of("success", false, "message", "Chủ nợ chưa cấu hình SePay API Key để tự động duyệt");
         }
