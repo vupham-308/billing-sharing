@@ -581,7 +581,7 @@ export default function Dashboard() {
       </main>
 
       {/* Modals */}
-      {editingTransactionId && <EditOwnTransactionModal key={editingTransactionId} transactionId={editingTransactionId}
+      {editingTransactionId && <EditOwnTransactionModal key={editingTransactionId} transactionId={editingTransactionId} groups={groups}
         onClose={() => setEditingTransactionId(null)} onSaved={() => {
           setEditingTransactionId(null);
           setTransactionRevision((v) => v + 1);
